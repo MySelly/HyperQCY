@@ -1,6 +1,5 @@
 package dev.hyperqcy.ui
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
@@ -12,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,8 +67,6 @@ import dev.hyperqcy.designsystem.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import dev.hyperqcy.designsystem.SwitchPreference
-import dev.hyperqcy.designsystem.i18n.translate
 
 /**
  * MIUI/HyperOS Settings host.
@@ -89,7 +85,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val reconnecting by viewModel.reconnecting.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
-    val backgroundAlertsEnabled by viewModel.backgroundAlertsEnabled.collectAsStateWithLifecycle()
     val interfaceStyle by viewModel.interfaceStyle.collectAsStateWithLifecycle()
     val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
 
@@ -152,7 +147,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val alarms by viewModel.alarms.collectAsStateWithLifecycle()
     val pairedPhones by viewModel.pairedPhones.collectAsStateWithLifecycle()
     val phoneActionStatus by viewModel.phoneActionStatus.collectAsStateWithLifecycle()
-    val mediaStatus by viewModel.mediaStatus.collectAsStateWithLifecycle()
     val automationConfig by viewModel.automationState.collectAsStateWithLifecycle()
     val probeRun by viewModel.probeState.collectAsStateWithLifecycle()
     val probeDiff by viewModel.probeDiff.collectAsStateWithLifecycle()
@@ -161,18 +155,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val savedAutoEqProfile by viewModel.savedAutoEqProfile.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    val systemLanguage = LocalConfiguration.current.locales[0].language
-    LaunchedEffect(mediaStatus) {
-        val message = mediaStatus ?: return@LaunchedEffect
-        Toast.makeText(
-            context,
-            translate(message, uiLanguage, systemLanguage),
-            Toast.LENGTH_SHORT,
-        ).show()
-        viewModel.clearMediaStatus()
-    }
-
-    val hyperIslandStatus = rememberHyperIslandStatus()
     val permissions = rememberBlePermissions()
     // Which per-ear curve the sound page is editing (only used when cmds 70/71 report).
     var eqEarLeft by remember { mutableStateOf(true) }
@@ -182,12 +164,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val activeDevice = connectedDevice
         ?: devices.firstOrNull { it.address == connected?.address }
     val deviceName = activeDevice?.displayName ?: "QCY headset"
-
-    ConnectionIslandAnnouncement(
-        address = connected?.address,
-        deviceName = deviceName,
-        battery = battery,
-    )
 
     if (connected == null) {
         ScanScreen(
@@ -498,14 +474,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                         onClearPairing = viewModel::clearPairing,
                         onFactoryReset = viewModel::factoryReset,
                     )
-                    SettingsGroup(key = "more-background", title = "Background") {
-                        SwitchPreference(
-                            title = "Background alerts",
-                            summary = "Notify you when the headset reconnects while HyperQCY is closed",
-                            checked = backgroundAlertsEnabled,
-                            onCheckedChange = viewModel::setBackgroundAlertsEnabled,
-                        )
-                    }
                 }
 
                 SettingsDestination.ADVANCED -> SettingsAdvancedPage(
@@ -545,8 +513,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 )
 
                 SettingsDestination.ABOUT -> SettingsAboutPage(
-                    deviceName = deviceName,
-                    hyperIslandStatus = hyperIslandStatus,
                     interfaceStyle = interfaceStyle,
                     onInterfaceStyleChange = viewModel::setInterfaceStyle,
                     uiLanguage = uiLanguage,

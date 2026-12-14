@@ -1,3 +1,0 @@
--keep class dev.hyperqcy.hyperos.hook.HookEntry { *; }
--keep class dev.hyperqcy.hyperos.hook.** { *; }
--keep class dev.hyperqcy.hyperos.integration.** { *; }

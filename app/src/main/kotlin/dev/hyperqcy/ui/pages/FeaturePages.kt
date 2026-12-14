@@ -1,13 +1,5 @@
 package dev.hyperqcy.ui.pages
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,29 +9,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.hyperqcy.BuildConfig
 import dev.hyperqcy.designsystem.InterfaceStyle
 import dev.hyperqcy.designsystem.i18n.UiLanguage
-import dev.hyperqcy.hyperos.bridge.ModuleContract
-import dev.hyperqcy.hyperos.bridge.ModuleDiagnostics
-import dev.hyperqcy.hyperos.bridge.ModuleSettingsLink
-import dev.hyperqcy.hyperos.bridge.NativeIsland
-import dev.hyperqcy.hyperos.bridge.ServiceRestart
-import dev.hyperqcy.hyperos.settings.HeadsetConnectionPresentation
-import dev.hyperqcy.hyperos.settings.MoreSettingsTarget
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
@@ -60,7 +41,6 @@ import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
 import dev.hyperqcy.protocol.asCurve
 import dev.hyperqcy.ui.SettingsGroup
-import dev.hyperqcy.ui.island.IslandOverlay
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -188,411 +168,6 @@ fun ConfirmPreferenceRow(
             }
         }
     }
-}
-
-/** How long to wait for system processes to acknowledge a restart request. */
-private const val RESTART_ACK_TIMEOUT_MILLIS = 2_500L
-
-/**
- * Restarts the hooked HyperOS system processes.
- *
- * The system bridge hooks processes when they start, so a process left running from before the
- * module was installed or updated can keep Xiaomi's own state and leave the connection island or
- * the Smart Hub card empty. Only a process that actually runs the module can acknowledge the
- * request, which makes an unanswered restart an honest signal that the module is not active.
- */
-@Composable
-fun RestartServicesPreference() {
-    val context = LocalContext.current
-    var showDialog by remember { mutableStateOf(false) }
-    var attempt by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<String?>(null) }
-    val acknowledged = remember { mutableStateListOf<String>() }
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent == null) return
-                val target = with(ModuleContract) { intent.readRestartTarget() } ?: return
-                if (!ServiceRestart.acceptsAck(context, sentFromPackage, sentFromUid, target)) {
-                    return
-                }
-                if (target !in acknowledged) acknowledged.add(target)
-            }
-        }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(ModuleContract.ACTION_RESTART_SERVICE_ACK),
-            Context.RECEIVER_EXPORTED,
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-
-    LaunchedEffect(attempt) {
-        if (attempt == 0) return@LaunchedEffect
-        delay(RESTART_ACK_TIMEOUT_MILLIS)
-        val restarted = ServiceRestart.packageNames
-            .filter { it in acknowledged }
-            .map(ServiceRestart::label)
-        val silent = ServiceRestart.packageNames
-            .filterNot { it in acknowledged }
-            .map(ServiceRestart::label)
-        result = when {
-            restarted.isEmpty() ->
-                "No response — is the HyperQCY module enabled for these processes?"
-            silent.isEmpty() ->
-                "Restarted ${restarted.joinToString(", ")}"
-            else ->
-                "Restarted ${restarted.joinToString(", ")} · no response from " +
-                    silent.joinToString(", ")
-        }
-    }
-
-    ArrowPreference(
-        title = "Restart HyperOS services",
-        summary = result
-            ?: "Bluetooth, Xiaomi Bluetooth and MiLink — try this if the island or Smart Hub " +
-            "stays empty",
-        onClick = { showDialog = true },
-    )
-    OverlayDialog(
-        show = showDialog,
-        title = "Restart HyperOS services?",
-        summary = "Bluetooth, Xiaomi Bluetooth and MiLink restart themselves, so the headset " +
-            "disconnects for a few seconds and reconnects on its own. A process answers only " +
-            "when the HyperQCY module is active inside it.",
-        onDismissRequest = { showDialog = false },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = {
-                    showDialog = false
-                    acknowledged.clear()
-                    result = null
-                    attempt += 1
-                    ServiceRestart.request(context)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "Restart", style = MiuixTheme.textStyles.button)
-            }
-            Button(
-                onClick = { showDialog = false },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-            }
-        }
-    }
-}
-
-private val PRESENTATION_CHOICES = listOf(
-    HeadsetConnectionPresentation.SMART to "Smart",
-    HeadsetConnectionPresentation.BATTERY_POPUP to "Battery popup",
-    HeadsetConnectionPresentation.SYSTEM_HINT to "Island only",
-    HeadsetConnectionPresentation.OFF to "Off",
-)
-
-/**
- * Chooses how a connection is announced.
- *
- * "Island only" is the default; a ROM whose super-island entry point is missing needs
- * "Battery popup" or "Smart" instead, so this stays switchable from the app.
- */
-@Composable
-fun PresentationPreference() {
-    val context = LocalContext.current
-    var current by remember {
-        mutableStateOf(ModuleSettingsLink.presentation(context))
-    }
-    val selectedIndex = PRESENTATION_CHOICES
-        .indexOfFirst { it.first == current }
-        .coerceAtLeast(0)
-    val summary = when (current) {
-        HeadsetConnectionPresentation.SMART -> "Island or popup, chosen by the system"
-        HeadsetConnectionPresentation.BATTERY_POPUP -> "Native battery popup"
-        HeadsetConnectionPresentation.SYSTEM_HINT -> "Native super island only"
-        HeadsetConnectionPresentation.OFF -> "No connection announcement"
-    }
-    OverlayDropdownPreference(
-        items = PRESENTATION_CHOICES.map { it.second },
-        selectedIndex = selectedIndex,
-        title = "Connection presentation",
-        summary = summary,
-        onSelectedIndexChange = { index ->
-            val choice = PRESENTATION_CHOICES.getOrNull(index)?.first ?: return@OverlayDropdownPreference
-            ModuleSettingsLink.setPresentation(context, choice)
-            current = choice
-        },
-    )
-}
-
-private val SETTINGS_TARGET_CHOICES = listOf(
-    MoreSettingsTarget.HYPERQCY to "HyperQCY",
-    MoreSettingsTarget.SYSTEM_SETTINGS to "System Bluetooth",
-    MoreSettingsTarget.VENDOR_APP to "QCY app",
-)
-
-/**
- * Where the Smart Hub card's settings entry leads.
- *
- * Xiaomi's own Bluetooth page only shows what Xiaomi's protocol reports — for a QCY headset
- * that is the battery and the media volume. Sending the tap to HyperQCY is what exposes the
- * rest of the headset's settings from the system card.
- */
-@Composable
-fun MoreSettingsTargetPreference() {
-    val context = LocalContext.current
-    var current by remember {
-        mutableStateOf(ModuleSettingsLink.settingsTarget(context))
-    }
-    val summary = when (current) {
-        MoreSettingsTarget.HYPERQCY -> "Opens this app — every reported setting"
-        MoreSettingsTarget.SYSTEM_SETTINGS -> "Opens Xiaomi's Bluetooth page"
-        MoreSettingsTarget.VENDOR_APP -> "Opens the official QCY app when installed"
-    }
-    OverlayDropdownPreference(
-        items = SETTINGS_TARGET_CHOICES.map { it.second },
-        selectedIndex = SETTINGS_TARGET_CHOICES
-            .indexOfFirst { it.first == current }
-            .coerceAtLeast(0),
-        title = "Card settings destination",
-        summary = summary,
-        onSelectedIndexChange = { index ->
-            val choice = SETTINGS_TARGET_CHOICES.getOrNull(index)?.first
-                ?: return@OverlayDropdownPreference
-            ModuleSettingsLink.setSettingsTarget(context, choice)
-            current = choice
-        },
-    )
-}
-
-/**
- * The drawn connection island and its one-time permission.
- *
- * The native capsule belongs to a Xiaomi process that some ROMs no longer ship, so HyperQCY
- * draws the same card itself. That needs "Display over other apps"; without it the app falls
- * back to the Focus notification, so this row explains the grant and previews the capsule.
- */
-@Composable
-fun ConnectAnimationPreference(deviceName: String) {
-    val context = LocalContext.current
-    var allowed by remember { mutableStateOf(IslandOverlay.canShow(context)) }
-
-    LifecycleResumeEffect(context) {
-        allowed = IslandOverlay.canShow(context)
-        onPauseOrDispose { }
-    }
-
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        allowed = IslandOverlay.canShow(context)
-    }
-
-    ArrowPreference(
-        title = "Connect animation",
-        summary = when {
-            allowed -> "Drawn by HyperQCY when the headset connects · tap to preview"
-            else -> "Allow “Display over other apps” so HyperQCY can draw the island itself"
-        },
-        onClick = {
-            if (allowed) {
-                IslandOverlay.show(context, deviceName)
-            } else {
-                runCatching {
-                    launcher.launch(
-                        Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
-                        ),
-                    )
-                }
-            }
-        },
-    )
-}
-
-/** How long the hooked processes get to answer a liveness ping. */
-private const val MODULE_PING_WINDOW_MILLIS = 2_500L
-
-/** How long the native host gets to answer a preview request. */
-private const val ISLAND_TEST_TIMEOUT_MILLIS = 4_000L
-
-/**
- * Liveness check for the system module.
- *
- * A process answers only while the module runs inside it, so the answer doubles as the
- * installation check: an island or Smart Hub that never appears is almost always a module
- * that is enabled but not scoped, or not active in the process that renders it.
- */
-@Composable
-fun ModuleStatusPreference() {
-    val context = LocalContext.current
-    var attempt by remember { mutableStateOf(0) }
-    var checking by remember { mutableStateOf(false) }
-    var answers by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val installed = remember(context) {
-        ModuleDiagnostics.packageNames.associateWith { packageName ->
-            runCatching {
-                context.packageManager.getPackageInfo(packageName, 0)
-                true
-            }.getOrDefault(false)
-        }
-    }
-    val present = ModuleDiagnostics.packageNames.filter { installed[it] == true }
-    val absent = ModuleDiagnostics.packageNames - present.toSet()
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent == null) return
-                val pong = ModuleDiagnostics.readPong(intent) ?: return
-                if (!ModuleDiagnostics.acceptsPong(
-                        context,
-                        sentFromPackage,
-                        sentFromUid,
-                        pong.packageName,
-                    )
-                ) {
-                    return
-                }
-                answers = answers + (pong.packageName to pong.capabilities)
-            }
-        }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(ModuleContract.ACTION_PONG),
-            Context.RECEIVER_EXPORTED,
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-
-    LaunchedEffect(attempt) {
-        if (attempt == 0) return@LaunchedEffect
-        delay(MODULE_PING_WINDOW_MILLIS)
-        checking = false
-    }
-
-    val active = present.filter { it in answers }.map(ModuleDiagnostics::label)
-    val silent = present.filterNot { it in answers }.map(ModuleDiagnostics::label)
-    val summary = when {
-        checking -> "Checking…"
-        attempt == 0 -> buildString {
-            append("Checks whether the module is running inside the HyperOS processes")
-            if (absent.isNotEmpty()) {
-                append(" · not installed: ")
-                append(absent.map(ModuleDiagnostics::label).joinToString(", "))
-            }
-        }
-        silent.isEmpty() -> "Active in ${active.joinToString(", ")}"
-        active.isEmpty() ->
-            "No response — enable the module and add these to its scope, then reboot"
-        else -> "Active in ${active.joinToString(", ")} · no response from ${silent.joinToString(", ")}"
-    }
-
-    ArrowPreference(
-        title = "Module status",
-        summary = summary,
-        onClick = {
-            answers = emptyMap()
-            checking = true
-            attempt += 1
-            ModuleDiagnostics.request(context, present)
-        },
-    )
-
-    if (attempt > 0) {
-        ModuleDiagnostics.packageNames.forEach { packageName ->
-            val capabilities = answers[packageName]
-            ArrowPreference(
-                title = ModuleDiagnostics.label(packageName),
-                summary = when {
-                    installed[packageName] != true -> "Not installed on this ROM"
-                    capabilities != null -> "Active · $capabilities"
-                    checking -> "Waiting for answer…"
-                    else -> "No response"
-                },
-                onClick = null,
-                enabled = false,
-            )
-        }
-    }
-
-    if (installed[ModuleContract.NATIVE_HEADSET_PACKAGE] != true) {
-        ArrowPreference(
-            title = "Native island host",
-            summary = "Xiaomi Bluetooth is not installed on this ROM. The native headset " +
-                "island comes from that app; without it the module hosts the island inside " +
-                "the Bluetooth app when that ROM carries the same code.",
-            onClick = null,
-            enabled = false,
-        )
-    }
-}
-
-/**
- * Asks the native host to present the last connected headset.
- *
- * This exercises the same path a real connection uses, so its answer says exactly why the
- * island stayed empty (no device, ownership, screen state, or a disabled system prompt).
- */
-@Composable
-fun IslandTestPreference() {
-    val context = LocalContext.current
-    var pending by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent == null) return
-                val answer = NativeIsland.readResult(intent) ?: return
-                if (!NativeIsland.acceptsResult(context, sentFromPackage, sentFromUid)) return
-                if (answer.id != pending) return
-                pending = null
-                result = NativeIsland.describe(answer.result)
-            }
-        }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(NativeIsland.resultAction),
-            Context.RECEIVER_EXPORTED,
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-
-    LaunchedEffect(pending) {
-        val id = pending ?: return@LaunchedEffect
-        delay(ISLAND_TEST_TIMEOUT_MILLIS)
-        if (pending == id) {
-            pending = null
-            result = "No answer — the island host did not respond (check Module status)"
-        }
-    }
-
-    ArrowPreference(
-        title = "Test dynamic island",
-        summary = when {
-            pending != null -> "Requesting…"
-            result != null -> result.orEmpty()
-            else -> "Presents the connected headset through the native island"
-        },
-        onClick = {
-            result = null
-            val id = NativeIsland.request(context, NativeIsland.Mode.HINT)
-            if (id == null) {
-                result = "Could not send the request"
-            } else {
-                pending = id
-            }
-        },
-    )
 }
 
 /** Pair-name editor: an arrow row that opens a text dialog. */
@@ -1708,14 +1283,12 @@ fun LazyListScope.SettingsDeviceInfoPage(
 }
 
 /**
- * About HyperQCY itself: version, licence, the system module and the credits.
+ * About HyperQCY itself: version, licence and the credits.
  *
  * Headset-specific facts stay on [SettingsDeviceInfoPage], so this page reads the same for
  * every device.
  */
 fun LazyListScope.SettingsAboutPage(
-    deviceName: String,
-    hyperIslandStatus: String,
     interfaceStyle: InterfaceStyle,
     onInterfaceStyleChange: (InterfaceStyle) -> Unit,
     uiLanguage: UiLanguage,
@@ -1757,21 +1330,6 @@ fun LazyListScope.SettingsAboutPage(
             onClick = null,
             enabled = false,
         )
-        ArrowPreference(
-            title = "Dynamic island",
-            summary = hyperIslandStatus,
-            onClick = null,
-            enabled = false,
-        )
-        RestartServicesPreference()
-    }
-
-    SettingsGroup(key = "about-module", title = "System module") {
-        ConnectAnimationPreference(deviceName)
-        PresentationPreference()
-        MoreSettingsTargetPreference()
-        ModuleStatusPreference()
-        IslandTestPreference()
     }
 
     SettingsGroup(key = "about-credits", title = "Credits") {
@@ -1784,12 +1342,6 @@ fun LazyListScope.SettingsAboutPage(
         ArrowPreference(
             title = "ZeroUI",
             summary = "Miuix and Material 3 component kit · Apache-2.0",
-            onClick = null,
-            enabled = false,
-        )
-        ArrowPreference(
-            title = "HyperEars",
-            summary = "System-bridge foundation · GPL-3.0",
             onClick = null,
             enabled = false,
         )

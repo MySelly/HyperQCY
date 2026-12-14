@@ -58,8 +58,8 @@ android {
 
     buildTypes {
         release {
-            // LSPosed hooks resolve host classes reflectively by name; R8 renaming would break
-            // them, so the release build stays unobfuscated for now.
+            // No obfuscation for now: release builds stay byte-comparable with debug and the
+            // APK is easy to inspect if a headset misbehaves.
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = if (keystorePropertiesFile.exists()) {
@@ -80,7 +80,6 @@ dependencies {
     implementation(project(":core:protocol"))
     implementation(project(":core:bluetooth"))
     implementation(project(":ui:designsystem"))
-    implementation(project(":hyperos:system-module"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

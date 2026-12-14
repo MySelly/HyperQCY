@@ -39,8 +39,3 @@ include(":app")
 include(":core:protocol")
 include(":core:bluetooth")
 include(":ui:designsystem")
-include(":hyperos:protocol", ":hyperos:integration", ":hyperos:system-module")
-
-project(":hyperos:protocol").projectDir = file("hyperos/protocol")
-project(":hyperos:integration").projectDir = file("hyperos/integration")
-project(":hyperos:system-module").projectDir = file("hyperos/system-module")

@@ -1,9 +1,7 @@
 package dev.hyperqcy
 
 import android.app.Application
-import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -37,9 +35,6 @@ import dev.hyperqcy.diagnostics.listProbeReports
 import dev.hyperqcy.diagnostics.parseProbeReport
 import dev.hyperqcy.diagnostics.probeCommands
 import dev.hyperqcy.diagnostics.writeProbeReport
-import dev.hyperqcy.hyperos.bridge.MediaLink
-import dev.hyperqcy.hyperos.bridge.ModuleContract
-import dev.hyperqcy.monitor.BackgroundConnectionMonitor
 import dev.hyperqcy.monitor.ConnectionKeepAliveService
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.AncScene
@@ -77,9 +72,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Date
-
-/** How long a media connect request may go unanswered before the module is presumed inactive. */
-private const val MEDIA_CONNECT_TIMEOUT_MILLIS = 3_000L
 
 /** Spacing between firmware-probe reads; some firmware drops a burst of answers. */
 private const val PROBE_COMMAND_GAP_MILLIS = 40L
@@ -226,9 +218,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    private val _mediaStatus = MutableStateFlow<String?>(null)
-    val mediaStatus: StateFlow<String?> = _mediaStatus.asStateFlow()
-
     private val appearancePrefs = getApplication<Application>()
         .getSharedPreferences(APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
 
@@ -240,9 +229,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** When [ensureConnection] last tried, so resume events do not repeat it immediately. */
     private var lastAutoConnectMillis: Long? = null
-
-    /** Set while an automatic reconnect is running; audio failures then stay quiet. */
-    private var silentMediaRequest = false
 
     private val _interfaceStyle = MutableStateFlow(
         InterfaceStyle.entries.firstOrNull {
@@ -269,9 +255,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var scanJob: Job? = null
-    private var mediaTimeout: Job? = null
-    private var pendingMediaAddress: String? = null
-    private var pendingMediaName: String = ""
 
     /** Control endpoint and display name the automation engine is keyed by. */
     private var automationTarget: Pair<String, String>? = null
@@ -296,12 +279,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Report files on disk, newest first, for the compare pickers. */
     private val _savedProbeReports = MutableStateFlow<List<SavedProbeReport>>(emptyList())
     val savedProbeReports: StateFlow<List<SavedProbeReport>> = _savedProbeReports.asStateFlow()
-
-    private val mediaReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            handleMediaBroadcast(context, intent, sentFromPackage, sentFromUid)
-        }
-    }
 
     /**
      * Watches for the remembered headset coming back.
@@ -340,15 +317,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        val filter = IntentFilter().apply {
-            addAction(ModuleContract.ACTION_CONNECT_MEDIA_RESULT)
-            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
-        }
-        getApplication<Application>().registerReceiver(
-            mediaReceiver,
-            filter,
-            Context.RECEIVER_EXPORTED,
-        )
         // A protected system broadcast, so it can stay unexported.
         getApplication<Application>().registerReceiver(
             aclReceiver,
@@ -393,11 +361,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshSavedProbeReports()
     }
 
-    private val _backgroundAlertsEnabled = MutableStateFlow(
-        BackgroundConnectionMonitor.isEnabled(application),
-    )
-    val backgroundAlertsEnabled: StateFlow<Boolean> = _backgroundAlertsEnabled.asStateFlow()
-
     // --- scanning / connection ---
 
     fun toggleScan() {
@@ -408,12 +371,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scanJob?.cancel()
         scanJob = null
         _scanning.value = false
-    }    /**
-     * Opens the control session and, when the headset has a separate audio identity, asks the
-     * system bridge to bring up its classic A2DP connection.
+    }
+
+    /**
+     * Opens the control session.
      *
-     * The two identities are listed separately, so tapping either one resolves the same pair:
-     * the companion address serves the GATT session, the classic address serves audio.
+     * When the headset advertises a separate audio identity, the two scan rows resolve to the
+     * same pair: the companion address serves the GATT session, the classic address serves
+     * audio, which the system brings up on its own.
      */
     fun connect(device: DiscoveredDevice) {
         // A manual choice wins over the automatic reconnect, which may still be in flight.
@@ -424,18 +389,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val endpoints = resolveHeadsetEndpoints(named, _devices.value)
         val control = endpoints.control
         val media = endpoints.media
-        val monitorDevice = media ?: control
         // The control endpoint is the companion when the headset advertises one, so this key
         // is the same no matter which of the two scan rows the user tapped.
         automationTarget = control.address to named.displayName
-        _backgroundAlertsEnabled.value = BackgroundConnectionMonitor.configureForDevice(
-            getApplication(),
-            monitorDevice.address,
-            monitorDevice.name ?: named.displayName,
-        )
-        if (endpoints.splitsAudio && media != null) {
-            requestMediaConnection(media)
-        }
         launch {
             session.connect(
                 address = control.address,
@@ -508,12 +464,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?: rememberedDevice(controlAddress, controlName)
 
         automationTarget = control.address to control.displayName
-        _backgroundAlertsEnabled.value = BackgroundConnectionMonitor.configureForDevice(
-            getApplication(),
-            media.address,
-            media.name ?: control.displayName,
-        )
-        if (media.address != control.address) requestMediaConnection(media, silent = true)
         if (_devices.value.isEmpty()) {
             // Show the remembered headset while the scan list is otherwise empty.
             _devices.value = listOf(control, media).distinctBy { it.address }
@@ -609,16 +559,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoConnectJob = null
             forgetRememberedSession()
             runCatching { session.disconnect() }
-            BackgroundConnectionMonitor.setEnabled(getApplication(), false)
-            _backgroundAlertsEnabled.value = false
             _connectedDevice.value = null
             _devices.value = emptyList()
         }
-    }
-
-    fun setBackgroundAlertsEnabled(enabled: Boolean) {
-        BackgroundConnectionMonitor.setEnabled(getApplication(), enabled)
-        _backgroundAlertsEnabled.value = enabled
     }
 
     // --- noise control ---
@@ -1278,89 +1221,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Asks the system bridge to start the classic audio connection for [media].
-     *
-     * The request is acknowledged by the Bluetooth process only while the HyperQCY module is
-     * running there, so silence means the module is not enabled for `com.android.bluetooth`.
-     */
-    private fun requestMediaConnection(media: DiscoveredDevice, silent: Boolean = false) {
-        silentMediaRequest = silent
-        pendingMediaAddress = media.address
-        pendingMediaName = media.displayName
-        mediaTimeout?.cancel()
-        mediaTimeout = viewModelScope.launch {
-            delay(MEDIA_CONNECT_TIMEOUT_MILLIS)
-            if (pendingMediaAddress == media.address) {
-                finishMedia(
-                    if (silentMediaRequest) {
-                        null
-                    } else {
-                        "No audio connection — the HyperQCY module is not active for " +
-                            "com.android.bluetooth."
-                    },
-                )
-            }
-        }
-        MediaLink.request(getApplication(), media.address)
-    }
-
-    private fun handleMediaBroadcast(
-        context: Context,
-        intent: Intent,
-        senderPackage: String?,
-        senderUid: Int,
-    ) {
-        when (intent.action) {
-            ModuleContract.ACTION_CONNECT_MEDIA_RESULT -> {
-                if (!MediaLink.acceptsResult(context, senderPackage, senderUid)) return
-                val result = MediaLink.readResult(intent) ?: return
-                if (result.address != pendingMediaAddress) return
-                if (result.accepted) {
-                    // The module is live in the Bluetooth process; A2DP state will follow.
-                    mediaTimeout?.cancel()
-                    mediaTimeout = null
-                } else {
-                    finishMedia(
-                        if (silentMediaRequest) {
-                            null
-                        } else {
-                            "The Bluetooth process refused the audio connection."
-                        },
-                    )
-                }
-            }
-
-            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
-                val device = intent.getParcelableExtra(
-                    BluetoothDevice.EXTRA_DEVICE,
-                    BluetoothDevice::class.java,
-                ) ?: return
-                if (device.address != pendingMediaAddress) return
-                val state = intent.getIntExtra(
-                    BluetoothProfile.EXTRA_STATE,
-                    BluetoothProfile.STATE_DISCONNECTED,
-                )
-                if (state == BluetoothProfile.STATE_CONNECTED) {
-                    finishMedia("Audio connected to $pendingMediaName")
-                }
-            }
-        }
-    }
-
-    private fun finishMedia(message: String?) {
-        mediaTimeout?.cancel()
-        mediaTimeout = null
-        pendingMediaAddress = null
-        silentMediaRequest = false
-        _mediaStatus.value = message
-    }
-
-    /** Clears the one-shot media status after the UI has shown it. */
-    fun clearMediaStatus() {
-        _mediaStatus.value = null
-    }
-
     private fun friendlyMessage(e: Exception): String = when (e) {
         is UnsupportedHeadsetException ->
             "This headset does not expose QCY controls over Bluetooth LE."
@@ -1395,9 +1255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         scanJob?.cancel()
-        mediaTimeout?.cancel()
         probeJob?.cancel()
-        runCatching { getApplication<Application>().unregisterReceiver(mediaReceiver) }
         runCatching { getApplication<Application>().unregisterReceiver(aclReceiver) }
         automation.detach()
         session.close()

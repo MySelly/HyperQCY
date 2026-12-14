@@ -14,9 +14,7 @@ yok, reklam yok.
 
 ## Kapsam
 
-Tek HyperQCY uygulaması, kulaklık kontrollerini ve isteğe bağlı olarak Xiaomi HyperOS'ta yerel
-bağlantı sunumu ile Xiaomi Akıllı Merkez / MiLink entegrasyonu için bir LSPosed sistem köprüsünü
-bir arada barındırır.
+HyperQCY yalnızca kulaklık kontrollerini içerir: yardımcı servis, sistem kancası veya hesap yoktur.
 
 Kontroller, her biri yalnızca kulaklık bildirdiğinde gösterilir:
 
@@ -39,10 +37,6 @@ Kontroller, her biri yalnızca kulaklık bildirdiğinde gösterilir:
 - **Alarmlar** — zaman eşitlemeli kulaklık içi alarmlar
 - **Bakım** — fabrika ayarlarına dönüş, eşleşmeyi temizleme, varsayılanlara sıfırlama
 
-Sistem köprüsü; HyperOS bağlantı adası animasyonunu, arka plan bağlantı izleyicisini ve Akıllı
-Merkez girişini ekler. Artık `com.xiaomi.bluetooth` taşımayan ROM'larda yerel ada kalmaz;
-HyperQCY orada bağlantı kapsülünü kendisi çizer (aşağıya bakın).
-
 Kasıtlı olarak **yok**: mağaza/hesap hizmetleri ya da kulaklık kontrolleri yerine tescilli
 aktarımlar oldukları için QCY mağazası, hesap ve giriş, topluluk/sosyal özellikler, yazılım
 güncellemesi, sesli uyarı paketi indirme, yerel müzik yükleme (kapalı bir SPP protokolü üzerinden
@@ -64,9 +58,6 @@ app                 Compose arayüzü ve ekran durumu; protokol veya GATT kodu i
 ui/designsystem     tasarım sistemi cephesi ve çeviriler; UI kitini bilen tek modül
 core/protocol       saf Kotlin çerçeveleme, komutlar ve modeller; birim testleriyle
 core/bluetooth      tarama, GATT bağlantısı ve üst düzey cihaz oturumu
-hyperos/protocol    sistem köprüsünün kullandığı protokol kodekleri
-hyperos/integration paylaşılan kulaklık modeli ve MiLink durum sözleşmeleri
-hyperos/system-module LSPosed kancaları ve yerel HyperOS sunum köprüsü; uygulamaya paketlenir
 ```
 
 Ekranlar bir bileşen ailesine doğrudan bağlanmak yerine küçük bir tasarım sistemi cephesi
@@ -80,11 +71,6 @@ metin basitçe İngilizceye döner. **Hakkında → Dil** Sistem, English ve Tü
 
 Cihaz seçicide arama alanı yoktur: liste kısadır ve reklamlar geldikçe yenilenir, bu yüzden
 aranmasız da taranabilir kalır.
-
-**Hakkında → Kart ayarları hedefi**, Akıllı Merkez kartının ayarlar girişinin nereye gideceğini
-seçer. Xiaomi'nin kendi Bluetooth sayfası yalnızca Xiaomi'nin protokolünün bildirdiklerini
-yansıtır — bir QCY kulaklıkta bu, pil ve medya ses düzeyidir — bu yüzden varsayılan HyperQCY'yi
-açar; böylece kulaklığın bildirdiği her ayara sistem kartından ulaşılabilir.
 
 En düşük Android sürümü 15'tir (API 35).
 
@@ -170,7 +156,7 @@ ZeroUI iki bileşen ailesini de sağlar (`com.zeroui:zeroui-kit`). Kitini de bir
 cd ~/ZeroUI && bash ./gradlew :kit:publishToMavenLocal -Pzeroui.version=0.1.0
 ```
 
-LSPosed sistem köprüsü dahil tek HyperQCY APK'sını derleyin:
+HyperQCY APK'sını derleyin:
 
 ```sh
 ./gradlew :app:assembleDebug
@@ -184,9 +170,9 @@ Düşük RAM'li bir makinede Gradle belleksiz kalıyorsa:
 
 APK `app/build/outputs/apk/debug/app-debug.apk` konumuna yazılır.
 
-Sürüm derlemeleri aynı kod yolunu kullanır ve R8'i kapalı tutar: LSPosed kancaları ana bilgisayar
-sınıflarını adlarıyla çözer, bu yüzden köprü yeniden adlandırılmamalıdır. Kendi anahtarınızla
-imzalamak için depo kökünde (git tarafından yok sayılan) bir `keystore.properties` oluşturun:
+Sürüm derlemeleri aynı kod yolunu kullanır ve R8'i kapalı tutar; bu, denetlenmelerini kolaylaştırır.
+Kendi anahtarınızla imzalamak için depo kökünde (git tarafından yok sayılan) bir
+`keystore.properties` oluşturun:
 
 ```properties
 storeFile=/absolute/path/to/hyperqcy.jks
@@ -203,45 +189,9 @@ keyPassword=…
 derlemelerini paylaşmak için yeterlidir. APK
 `app/build/outputs/apk/release/app-release.apk` konumuna yazılır.
 
-APK'yı kurun, LSPosed'de **HyperQCY**'yi etkinleştirin ve `com.android.bluetooth`,
-`com.xiaomi.bluetooth` ve `com.milink.service` kapsamlarını açın. Modülü etkinleştirdikten sonra
-yeniden başlatın.
-
-Modülü etkinleştirdikten, güncelledikten veya devre dışı bıraktıktan sonra kancalanmış süreçler
-değişiklikten önceki hâliyle çalışmaya devam edebilir ve yerel ada veya Akıllı Merkez kartı boş
-kalabilir. **Hakkında → HyperOS servislerini yeniden başlat**, `com.android.bluetooth`,
-`com.xiaomi.bluetooth` ve `com.milink.service` süreçlerinden kendilerini yeniden oluşturmalarını
-ister; sistem bu kalıcı süreçleri yeniden başlatır ve modül temiz yüklenir. Her süreç yalnızca modül
-içinde gerçekten çalışıyorsa yanıt verir, bu yüzden yanıtsız bir istek modülün orada etkin
-olmadığı anlamına gelir. Root veya kabuk erişimi gerekmez. **Hakkında → Modül durumu** aynı
-kontrolü salt okunur bir tanılama olarak çalıştırır ve bildirdiği yeteneklerle birlikte her süreci
-listeler; böylece kısmi bir kurulum tam olarak hangi süreçte modülün eksik olduğunu gösterir.
-**Hakkında → Dinamik adayı test et**, `com.xiaomi.bluetooth`'tan bağlı kulaklığı istek üzerine
-sunmasını ister ve sistemin yanıtını bildirir (cihaz yok, sahiplik, ekran durumu, devre dışı
-hızlı bağlantı istemi vb.). Daha yeni HyperOS derlemeleri kulaklık adasını `com.xiaomi.bluetooth`
-üzerinden çizer; bu uygulamayı taşımayan ROM'lar aynı sunum kodunu `com.android.bluetooth` içinde
-tutar ve modül orada barındırır; kabul kontrolü olarak yerel sahiplik deposunu kullanır. **Modül
-durumu**, paketi bulunmayan bir süreci "Bu ROM'da kurulu değil" olarak işaretler; böylece eksik
-kapsam girdisi bozuk bir modülle asla karıştırılmaz. **Hakkında → Bağlantı görünümü** Akıllı,
-pil açılır penceresi, yalnızca ada (varsayılan) veya kapalı seçeneklerini belirler; uygulamanın
-kendi kopyası arayüz yansımasıdır ve kancalanmış süreçler değeri paylaşılan modül tercihlerinde
-saklar, böylece seçim yeniden başlatmadan sonra da kalır.
-
-**Çizilen bağlantı adası.** Xiaomi kulaklık uygulaması kurulu değilken yerel kapsülü sahiplenen bir
-süreç yoktur; bu durumda HyperQCY aynı kartı durum çubuğunun üzerine `TYPE_APPLICATION_OVERLAY`
-ile boyar: durum çubuğunun altında kulaklık adının, sol/sağ/kutu pil göstergesinin ve üç küçük pil
-ölçerin bulunduğu yuvarlak siyah bir kapsül; bağlanınca kayarak girer ve birkaç saniye sonra
-solur. Bir kerelik **Diğer uygulamaların üzerinde göster** iznini gerektirir; **Hakkında →
-Bağlantı animasyonu** iznin verilip verilmediğini gösterir, etkinleştirmek için sistem sayfasını
-açar ve izin verildiğinde kapsülün önizlemesini gösterir. İzin yoksa uygulama Odak bildirimine
-döner; HyperOS bunu kendi adasına kaldırabilir. `com.xiaomi.bluetooth` taşıyan ROM'larda bunun
-yerine yerel ada kullanılır, böylece ikisi üst üste binmez. Uygulama dışında kurulan bağlantılar
-`ACTION_ACL_CONNECTED` için bir manifest `BroadcastReceiver`'ı ile kapsanır (bu eylem örtük
-yayın yasağından muaftır), böylece kapsül yine de görünür.
-
 **Arka planda bağlı kalmak.** Kulaklık oturumu uygulama sürecinde yaşar ve Android arka plana
-düşen bir süreci dakikalar içinde önbelleğe alıp öldürür — GATT bağlantısını, gönderilen
-düğme/ANC bildirimlerini ve bağlantı adasının kaynak verisini de beraberinde götürür. Bu yüzden
+düşen bir süreci dakikalar içinde önbelleğe alıp öldürür — GATT bağlantısını ve gönderilen
+düğme/ANC bildirimlerini de beraberinde götürür. Bu yüzden
 bir oturum açıkken uygulama, kulaklığın adını taşıyan tek düşük önemli, sessiz bildirimli bir
 `connectedDevice` ön plan hizmeti (`ConnectionKeepAliveService`) çalıştırır. Bağlanınca başlar,
 bağlantı kesilince (ve oturumun görünüm modeliyle) durur; yani hiçbir zaman kalıcı bir arka plan
@@ -295,16 +245,10 @@ algılanabilir kılan da budur.
 Bazı kulaklıklar iki Bluetooth kimliği açığa çıkarır: klasik ses adları (örneğin `QCY H3`) ve bir
 satıcı kontrol uç noktası (`QCY H3 app`). Tarama listesi ikisini de **Medya sesi** ve **Uygulama
 kontrolü** olarak etiketleyerek gösterir. HyperQCY GATT oturumunu her zaman kontrol uç noktasında
-açar (klasik uç nokta genellikle reddeder) ve ses diğer adreste yaşıyorsa kancalanmış Bluetooth
-sürecinden klasik A2DP bağlantısını kurmasını ister. API 35/36'da Android, bir profil bağlantısını
-yalnızca `com.android.bluetooth` içindeki kodun başlatmasına izin verir; bu yüzden bu adım o süreç
-için modülün etkin olmasını gerektirir; etkinse istek onaylanır ve uygulama ses bağlantısını
-bildirir. Bu yoksa kontroller yine çalışır ama medya sistemin denetiminde kalır.
+açar (klasik uç nokta genellikle reddeder); ses bağlantıları, Android'in kurulmalarını beklediği
+yer olan sistemin denetiminde kalır.
 
-Sistem köprüsü HyperOS yerel bağlantı sunumunu ve MiLink cihaz yüzeylerini kullanır; karşılık gelen
-Xiaomi hizmetlerini sağlamayan ROM'larda bu yüzeyleri ortaya çıkaramaz. H3 bağdaştırıcısı yalnızca
-H3 adları için kaydedilir ve kulaklığın A002/RCSP servisini kullanır. Pil ve gürültü kontrolleri,
-köprü geçerli bir H3 durum raporu aldıktan sonra kullanılabilir olur. H3 düğme eşlemesi 43
+H3 düğme eşlemesi 43
 numaralı komuttan gelmez — bir yazılım taraması, bu okumanın 40 ms aralıkta bile boş ACK'lendiğini
 gösterdi. Eşleme, `C1` işlem kodundaki `GET_ADV_INFO` yanıtı içinde ADV bilgi tip 2 olarak gelir —
 durum el sıkışmasının kendisi yalnızca pili ve cihaz adını döndürür. İlk H3 yakalamasında bu yanıt
@@ -336,17 +280,9 @@ Dokunma ise standart hareket kimliklerini gösterir; böylece bir düğme yine d
 kulaklık yanıt verene kadar "bildirilmedi" olarak işaretlenir. Her yazma bir yeniden okumayı
 tetikler, yani cihaz yanıt verir vermez sayfa dolar.
 
-Yerel kart durumunun ötesinde köprü, etkin kulaklık hakkında bildiği her şeyi MiLink'in
-genişletilebilir hizmet-özellikleri paketine (`dev.hyperqcy.hyperos.info.schema` şema anahtarı)
-yayımlar: cihaz ve bağdaştırıcı adları, model kimliği, biçim faktörü, genel ve bileşen başına pil
-ile şarj bayrağı, geçerli ve desteklenen gürültü modları, taşıyıcı türleri, yetenekler ve bağlantı
-bayrakları. Stok kart bilmediği anahtarları yok sayar; paketi okuyan bir ana bilgisayar — ya da
-gelecekteki bir model kartı bağdaştırıcısı — ek kulaklık API'si kancası olmadan tam anlık görüntüyü
-alır.
-
 Eşleştirme ekranı, arama alanı olmadan eşleşmiş ve yakındaki kulaklıkları listeler. **Hakkında**
-uygulamanın kendi sayfasıdır — görünüm (arayüz stili ve dil), sürüm, lisans, modül durumu, ada
-önizlemesi, kart hedefi, katkıda bulunanlar ve yasal uyarı — **Cihaz bilgileri** ise bağlı
+uygulamanın kendi sayfasıdır — görünüm (arayüz stili ve dil), sürüm, lisans, katkıda bulunanlar ve
+yasal uyarı — **Cihaz bilgileri** ise bağlı
 kulaklığın adını, adresini, kulak başına yazılımını ve taşıyıcısını listeler.
 
 ## Katkıda bulunanlar
@@ -354,11 +290,8 @@ kulaklığın adını, adresini, kulak başına yazılımını ve taşıyıcıs�
 - **[Miuix](https://github.com/yukonga/miuix)** — HyperOS tarzı Compose bileşenleri (Apache-2.0)
 - **[ZeroUI](https://github.com/yukonga/ZeroUI)** — tasarım sistemi cephesinin kullandığı Miuix ve
   Material 3 bileşen kiti (Apache-2.0)
-- **HyperEars** — bu projenin `hyperos/` modülünün uyarlandığı GPL-3.0 sistem köprüsü temeli
 - **OpenQCY Desktop** — protokol araştırması (MIT)
-
-Köprünün kaynağı GPL-3.0 HyperEars projesinden uyarlandı; geçerli lisans için `hyperos/` ve
-`LICENSE` dosyalarına bakın.
+- **AutoEq** — düzeltme eğrisi verisi (MIT)
 
 Protokol için birim testleri:
 

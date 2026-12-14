@@ -13,8 +13,8 @@ headset's Bluetooth LE protocol directly — no QCY account, no analytics, no ad
 
 ## Scope
 
-One HyperQCY app contains headphone controls and an optional LSPosed system bridge for native
-Xiaomi HyperOS connection presentation and Xiaomi Smart Hub / MiLink integration.
+HyperQCY contains the headphone controls, and nothing else: no companion service, no system
+hooks, no account.
 
 Controls, each shown only where the headset reports it:
 
@@ -35,10 +35,6 @@ Controls, each shown only where the headset reports it:
   auto power off, standby
 - **Alarms** — on-headset alarms with time sync
 - **Housekeeping** — factory reset, clear pairing, reset to defaults
-
-The system bridge adds the HyperOS connection island animation, a background connection
-monitor, and the Smart Hub entry. ROMs that no longer ship `com.xiaomi.bluetooth` have no
-native island left; there HyperQCY draws the connection capsule itself (see below).
 
 Intentionally absent, because they are store/account services or proprietary transfers rather
 than headset controls: the QCY shop, account and login, community/social features, firmware
@@ -61,9 +57,6 @@ app                 Compose UI and screen state, no protocol or GATT code
 ui/designsystem     the design-system facade and translations; the only module that knows the UI kit
 core/protocol       pure Kotlin framing, commands and models, with unit tests
 core/bluetooth      scanning, GATT connection and a high-level device session
-hyperos/protocol    protocol codecs used by the system bridge
-hyperos/integration shared headset model and MiLink state contracts
-hyperos/system-module LSPosed hooks and native HyperOS presentation bridge, packaged into app
 ```
 
 Screens use a small design-system facade (`ui/designsystem`) rather than a component family
@@ -78,11 +71,6 @@ and Türkçe.
 
 There is no search field on the device picker: the list is short and refreshes as
 advertisements arrive, so it stays scannable without one.
-
-**About → Card settings destination** chooses where the Smart Hub card's settings entry leads.
-Xiaomi's own Bluetooth page only reflects what Xiaomi's protocol reports — for a QCY headset
-that is the battery and the media volume — so the default opens HyperQCY, where every setting
-the headset reports is reachable from the system card.
 
 Minimum Android version is 15 (API 35).
 
@@ -167,7 +155,7 @@ ZeroUI provides both component families (`com.zeroui:zeroui-kit`). Publish its k
 cd ~/ZeroUI && bash ./gradlew :kit:publishToMavenLocal -Pzeroui.version=0.1.0
 ```
 
-Build the single HyperQCY APK, including the LSPosed system bridge:
+Build the HyperQCY APK:
 
 ```sh
 ./gradlew :app:assembleDebug
@@ -181,9 +169,8 @@ If Gradle is memory-starved on a low-RAM machine:
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-Release builds use the same code path and keep R8 off: the LSPosed hooks resolve host classes
-by name, so the bridge must not be renamed. Create a gitignored `keystore.properties` in the
-repository root to sign with your own key:
+Release builds use the same code path and keep R8 off, which keeps them easy to inspect.
+Create a gitignored `keystore.properties` in the repository root to sign with your own key:
 
 ```properties
 storeFile=/absolute/path/to/hyperqcy.jks
@@ -200,45 +187,9 @@ Without `keystore.properties` the release build is signed with the debug key, wh
 for sharing test builds. The APK is written to
 `app/build/outputs/apk/release/app-release.apk`.
 
-Install that APK, enable
-**HyperQCY** in LSPosed, and enable its `com.android.bluetooth`,
-`com.xiaomi.bluetooth`, and `com.milink.service` scopes. Reboot after enabling the module.
-
-After enabling, updating or disabling the module, the hooked processes can keep running from
-before the change and the native island or Smart Hub card may stay empty. **About → Restart
-HyperOS services** asks `com.android.bluetooth`, `com.xiaomi.bluetooth` and `com.milink.service`
-to recreate themselves; the system restarts those persistent processes and the module is loaded
-fresh. Each process acknowledges only when the module is actually running inside it, so an
-unanswered request means the module is not active there. No root or shell access is involved.
-**About → Module status** runs the same check as a read-only diagnostic and lists every process
-with the capabilities it reports, so a partial installation shows exactly which process is
-missing the module. **About → Test dynamic island** asks `com.xiaomi.bluetooth` to present the
-connected headset on demand and reports the system's answer (no device, ownership, screen state,
-a disabled fast-connect prompt, and so on). Newer HyperOS builds render the headset island from
-`com.xiaomi.bluetooth`; ROMs that do not ship that app keep the same presentation code inside
-`com.android.bluetooth`, where the module hosts it instead, using the native ownership store as
-the admission check. **Module status** marks a process as "Not installed on this ROM" when its
-package is absent, so a missing scope entry is never confused with a broken module. **About →
-Connection presentation** chooses
-Smart, battery popup, island only (the default) or off; the app's own copy is the UI mirror and
-the hooked processes store the value in their shared module preferences, so the choice survives
-a reboot.
-
-**Drawn connection island.** When the Xiaomi headset app is not installed, no process owns the
-native capsule, so HyperQCY paints the same card over the status bar with
-`TYPE_APPLICATION_OVERLAY`: a rounded black capsule under the status bar with the headset name,
-the L/R/case battery readout and three small battery meters, sliding in on connect and fading
-out after a few seconds. It needs the one-time **Display over other apps** grant; **About →
-Connect animation** shows whether the grant is in place, opens the system page to enable it, and
-previews the capsule once it is. Without the grant the app falls back to the Focus notification,
-which HyperOS may lift into its own island. On ROMs that do ship `com.xiaomi.bluetooth` the
-native island is used instead, so the two never stack. Connections made outside the app are
-covered by a manifest `BroadcastReceiver` for `ACTION_ACL_CONNECTED` (that action is exempt from
-the implicit-broadcast ban), so the capsule still appears.
-
 **Staying connected in the background.** A headset session lives in the app process, and Android
-caches and then kills a backgrounded process within minutes — taking the GATT link, the pushed
-button/ANC reports and the connection island's source data with it. While a session is open the
+caches and then kills a backgrounded process within minutes — taking the GATT link and the
+pushed button/ANC reports with it. While a session is open the
 app therefore runs a `connectedDevice` foreground service
 (`ConnectionKeepAliveService`) with a single low-importance, silent notification naming the
 headset. It starts on connect and stops on disconnect (and with the session's view model), so it
@@ -292,16 +243,9 @@ map detectable on hardware the official app drives from a server-side panel.
 Some headsets expose two Bluetooth identities: their classic audio name (for example `QCY H3`)
 and a vendor control endpoint (`QCY H3 app`). The scan list shows both, labelled **Media audio**
 and **App control**. HyperQCY always opens its GATT session on the control endpoint (the classic
-one commonly refuses it) and, when audio lives on the other address, asks the hooked Bluetooth
-process to bring up the classic A2DP connection. Android only lets code inside
-`com.android.bluetooth` start a profile connection on API 35/36, so this step needs the module
-enabled for that process; when it is, the request is acknowledged and the app reports the audio
-connection. Without it, the controls still work but media stays under the system's control.
+one commonly refuses it); audio connections stay under the system's control, which is where
+Android expects them to be established.
 
-The system bridge uses the HyperOS native connection presentation and MiLink device surfaces;
-it cannot make those surfaces appear on ROMs that do not provide the corresponding Xiaomi
-services. The H3 adapter is registered only for H3 names and uses the headset's A002/RCSP service.
-Battery and noise controls become available after the bridge receives a valid H3 state report.
 The H3 button map does not come from command 43 — a firmware probe showed that read is ACKed
 empty even at 40 ms spacing. It arrives as ADV-info type 2 inside the `GET_ADV_INFO` reply on
 opcode `C1` — the status handshake itself returns only battery and the device name. On the
@@ -332,29 +276,17 @@ Touch shows the standard gesture ids so a button can still be assigned — each 
 reported" until the headset answers. Every write triggers a re-read, so the page fills in as soon
 as the device replies.
 
-Beyond the native card state, the bridge publishes everything it knows about the active headset
-into MiLink's extensible service-properties bundle (schema key
-`dev.hyperqcy.hyperos.info.schema`): device and adapter names, model id, form factor, overall and
-per-component battery with a charging flag, current and supported noise modes, transport kinds,
-capabilities and connection flags. The stock card ignores keys it does not know; a host that
-reads the bundle — or a future model card adapter — gets the full snapshot without any further
-headset-API hooks.
-
 The pairing screen lists bonded and nearby headsets with no search field. **About** is the app's own page —
-appearance (interface style and language), version, licence, module status, island preview,
-card destination, credits and the disclaimer — while **Device info** lists the connected
-headset's name, address, per-ear firmware and transport.
+appearance (interface style and language), version, licence, credits and the disclaimer — while
+**Device info** lists the connected headset's name, address, per-ear firmware and transport.
 
 ## Credits
 
 - **[Miuix](https://github.com/yukonga/miuix)** — HyperOS-style Compose components (Apache-2.0)
 - **[ZeroUI](https://github.com/yukonga/ZeroUI)** — Miuix and Material 3 component kit used by
   the design-system facade (Apache-2.0)
-- **HyperEars** — the GPL-3.0 system-bridge foundation this project's `hyperos/` module is
-  adapted from
 - **OpenQCY Desktop** — protocol research (MIT)
-Source for the bridge was adapted from the GPL-3.0 HyperEars project; see `hyperos/` and
-`LICENSE` for the applicable license.
+- **AutoEq** — correction curve data (MIT)
 
 Unit tests for the protocol:
 

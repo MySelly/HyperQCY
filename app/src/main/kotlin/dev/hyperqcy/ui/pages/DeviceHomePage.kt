@@ -133,7 +133,7 @@ fun LazyListScope.deviceHomeContent(
         )
         ArrowPreference(
             title = "About",
-            summary = "Version, licence, HyperOS island",
+            summary = "Version, licence, credits",
             onClick = { onOpen(SettingsDestination.ABOUT) },
         )
     }
