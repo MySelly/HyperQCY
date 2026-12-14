@@ -2,6 +2,8 @@
 
 [English](README.md) · **Türkçe**
 
+[![CI](https://github.com/MySelly/HyperQCY/actions/workflows/ci.yml/badge.svg)](https://github.com/MySelly/HyperQCY/actions/workflows/ci.yml)
+
 QCY kulaklıkları denetlemek için resmî olmayan, yalnızca Kotlin ile yazılmış bir Android
 uygulaması. Kulaklığın Bluetooth LE protokolüyle doğrudan konuşur — QCY hesabı yok, analitik
 yok, reklam yok.
@@ -135,26 +137,10 @@ gösterilir).
 
 Gereksinimler: JDK 21 ve API 37 kurulu bir Android SDK.
 
-Miuix `mavenLocal` üzerinden tüketilir. Yerel kopyayı bir kez yayımlayın (tam koordinatlar için
-`settings.gradle.kts` dosyasına bakın). Kök projede `publishToMavenLocal` görevi yoktur; bu
-yüzden Android yayınları modül başına yapılır:
-
-```sh
-cd ~/miuix && ./gradlew \
-  :miuix-core:publishAndroidPublicationToMavenLocal \
-  :miuix-blur:publishAndroidPublicationToMavenLocal \
-  :miuix-shader:publishAndroidPublicationToMavenLocal \
-  :miuix-squircle:publishAndroidPublicationToMavenLocal \
-  :miuix-ui:publishAndroidPublicationToMavenLocal \
-  :miuix-preference:publishAndroidPublicationToMavenLocal \
-  :miuix-icons:publishAndroidPublicationToMavenLocal
-```
-
-ZeroUI iki bileşen ailesini de sağlar (`com.zeroui:zeroui-kit`). Kitini de bir kez yayımlayın:
-
-```sh
-cd ~/ZeroUI && bash ./gradlew :kit:publishToMavenLocal -Pzeroui.version=0.1.0
-```
+Bağımlılıklar yerel bir yayımlama adımı gerektirmeden çözülür: Miuix Maven Central'dan
+(`top.yukonga.miuix.kmp`, 0.9.4) gelir; yayımlanmamış olan ZeroUI kiti ise `settings.gradle.kts`
+tarafından okunan küçük bir Maven deposu olarak `libs/m2` altında barındırılır. CI de aynı
+şekilde derler.
 
 HyperQCY APK'sını derleyin:
 

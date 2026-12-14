@@ -2,6 +2,8 @@
 
 **English** · [Türkçe](README.tr.md)
 
+[![CI](https://github.com/MySelly/HyperQCY/actions/workflows/ci.yml/badge.svg)](https://github.com/MySelly/HyperQCY/actions/workflows/ci.yml)
+
 An unofficial, Kotlin-only Android app for controlling QCY headphones. It speaks the
 headset's Bluetooth LE protocol directly — no QCY account, no analytics, no ads.
 
@@ -134,26 +136,9 @@ offers (H3: ids 0–7; T13 ANC: ids 0–7 plus `0A`, shown as "ANC mode").
 
 Requirements: JDK 21 and an Android SDK with API 37 installed.
 
-Miuix is consumed from `mavenLocal`. Publish the local checkout once (see
-`settings.gradle.kts` for the exact coordinates). The root project has no
-`publishToMavenLocal` task, so the Android publications are published per module:
-
-```sh
-cd ~/miuix && ./gradlew \
-  :miuix-core:publishAndroidPublicationToMavenLocal \
-  :miuix-blur:publishAndroidPublicationToMavenLocal \
-  :miuix-shader:publishAndroidPublicationToMavenLocal \
-  :miuix-squircle:publishAndroidPublicationToMavenLocal \
-  :miuix-ui:publishAndroidPublicationToMavenLocal \
-  :miuix-preference:publishAndroidPublicationToMavenLocal \
-  :miuix-icons:publishAndroidPublicationToMavenLocal
-```
-
-ZeroUI provides both component families (`com.zeroui:zeroui-kit`). Publish its kit once as well:
-
-```sh
-cd ~/ZeroUI && bash ./gradlew :kit:publishToMavenLocal -Pzeroui.version=0.1.0
-```
+Dependencies resolve without any local publishing step: Miuix comes from Maven Central
+(`top.yukonga.miuix.kmp`, 0.9.4) and the ZeroUI kit, which is not published, is vendored under
+`libs/m2` as a small Maven repository that `settings.gradle.kts` reads. CI builds the same way.
 
 Build the HyperQCY APK:
 

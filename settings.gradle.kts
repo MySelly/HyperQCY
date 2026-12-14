@@ -15,16 +15,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // Miuix is consumed from the local checkout in /home/yusuf/miuix.
-        // Publish it once with (Android artifact only, keeps memory bounded):
-        //   cd /home/yusuf/miuix && ./gradlew :miuix-ui:publishAndroidPublicationToMavenLocal ...
-        // See README for the full command.
-        mavenLocal {
+        // Miuix resolves from Maven Central. The ZeroUI kit (the only unpublished
+        // dependency) is vendored under libs/m2 so the project builds on any machine and in CI.
+        maven {
+            url = uri("libs/m2")
             content {
-                includeGroupByRegex("top\\.yukonga\\.miuix\\.kmp.*")
-                // ZeroUI kit is consumed from the local checkout in /home/yusuf/ZeroUI.
-                // Publish it once with:
-                //   cd ~/ZeroUI && ./gradlew :kit:publishToMavenLocal -Pzeroui.version=0.1.0
                 includeGroupByRegex("com\\.zeroui.*")
             }
         }
