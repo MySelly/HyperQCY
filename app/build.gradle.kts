@@ -1,0 +1,100 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+/**
+ * Optional release signing. Create `keystore.properties` in the repository root (it is
+ * gitignored) with:
+ *
+ *   storeFile=/absolute/path/to/hyperqcy.jks
+ *   storePassword=…
+ *   keyAlias=hyperqcy
+ *   keyPassword=…
+ *
+ * Without that file a release build is signed with the debug key, so testers can install it
+ * and the build stays reproducible on a clean machine.
+ */
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().also { properties ->
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { properties.load(it) }
+    }
+}
+
+android {
+    namespace = "dev.hyperqcy"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "dev.hyperqcy"
+        minSdk = 35
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    /**
+     * Release signing uses [keystoreProperties] from the repository root; without that file
+     * the release variant is signed with the debug key so test builds stay installable.
+     */
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // LSPosed hooks resolve host classes reflectively by name; R8 renaming would break
+            // them, so the release build stays unobfuscated for now.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(project(":core:protocol"))
+    implementation(project(":core:bluetooth"))
+    implementation(project(":ui:designsystem"))
+    implementation(project(":hyperos:system-module"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui.tooling.preview)
+
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+
+    debugImplementation(libs.compose.ui.tooling)
+}

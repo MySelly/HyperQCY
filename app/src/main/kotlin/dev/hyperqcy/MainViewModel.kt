@@ -1,0 +1,1409 @@
+package dev.hyperqcy
+
+import android.app.Application
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.hyperqcy.automation.DeviceAutomation
+import dev.hyperqcy.automation.DeviceAutomationEngine
+import dev.hyperqcy.autoeq.AutoEqStore
+import dev.hyperqcy.bluetooth.BleScanner
+import dev.hyperqcy.bluetooth.ConnectionState
+import dev.hyperqcy.bluetooth.DiscoveredDevice
+import dev.hyperqcy.bluetooth.QcySession
+import dev.hyperqcy.bluetooth.Transport
+import dev.hyperqcy.bluetooth.UnsupportedHeadsetException
+import dev.hyperqcy.bluetooth.resolveHeadsetEndpoints
+import dev.hyperqcy.designsystem.InterfaceStyle
+import dev.hyperqcy.designsystem.i18n.UiLanguage
+import dev.hyperqcy.diagnostics.AdvProbeEntry
+import dev.hyperqcy.diagnostics.ProbeDiff
+import dev.hyperqcy.diagnostics.ProbeEntry
+import dev.hyperqcy.diagnostics.ProbePush
+import dev.hyperqcy.diagnostics.ProbeRun
+import dev.hyperqcy.diagnostics.SavedProbeReport
+import dev.hyperqcy.diagnostics.advProbeEntry
+import dev.hyperqcy.diagnostics.advProbeTypes
+import dev.hyperqcy.diagnostics.buildProbeReport
+import dev.hyperqcy.diagnostics.commandProbeEntry
+import dev.hyperqcy.diagnostics.diffProbeReports
+import dev.hyperqcy.diagnostics.listProbeReports
+import dev.hyperqcy.diagnostics.parseProbeReport
+import dev.hyperqcy.diagnostics.probeCommands
+import dev.hyperqcy.diagnostics.writeProbeReport
+import dev.hyperqcy.hyperos.bridge.MediaLink
+import dev.hyperqcy.hyperos.bridge.ModuleContract
+import dev.hyperqcy.monitor.BackgroundConnectionMonitor
+import dev.hyperqcy.monitor.ConnectionKeepAliveService
+import dev.hyperqcy.protocol.AiAncState
+import dev.hyperqcy.protocol.AncScene
+import dev.hyperqcy.protocol.AncSetting
+import dev.hyperqcy.protocol.Alarm
+import dev.hyperqcy.protocol.Balance
+import dev.hyperqcy.protocol.EqPanelPresets
+import dev.hyperqcy.protocol.EqSettings
+import dev.hyperqcy.protocol.onPanelLayout
+import dev.hyperqcy.protocol.GameConfig
+import dev.hyperqcy.protocol.H3Commands
+import dev.hyperqcy.protocol.JieLiAdvInfo
+import dev.hyperqcy.protocol.LedEffect
+import dev.hyperqcy.protocol.MusicAction
+import dev.hyperqcy.protocol.NoiseCommands
+import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.protocol.PairName
+import dev.hyperqcy.protocol.RcspFrame
+import dev.hyperqcy.protocol.RcspPacket
+import dev.hyperqcy.protocol.TouchAction
+import dev.hyperqcy.protocol.TouchSettings
+import dev.hyperqcy.protocol.WearDetection
+import dev.hyperqcy.protocol.autoeq.AutoEq
+import dev.hyperqcy.protocol.autoeq.AutoEqProfile
+import dev.hyperqcy.protocol.autoeq.QcyAutoEqProfiles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Date
+
+/** How long a media connect request may go unanswered before the module is presumed inactive. */
+private const val MEDIA_CONNECT_TIMEOUT_MILLIS = 3_000L
+
+/** Spacing between firmware-probe reads; some firmware drops a burst of answers. */
+private const val PROBE_COMMAND_GAP_MILLIS = 40L
+
+/** How long to wait for the status-handshake replies the probe provokes before the sweep. */
+private const val PROBE_PROVOKE_WAIT_MILLIS = 700L
+
+/**
+ * How long "Applying…" stays up after the last action finishes. Long enough to bridge the gap
+ * between a write and the re-read that follows it, short enough not to linger.
+ */
+private const val BUSY_SETTLE_MILLIS = 400L
+
+/** Local UI preferences (interface style and language), independent of the headset. */
+private const val APPEARANCE_PREFERENCES = "hyperqcy_appearance"
+private const val KEY_INTERFACE_STYLE = "interface_style"
+private const val KEY_UI_LANGUAGE = "ui_language"
+
+/** The headset connected last, remembered so the session can be re-opened after a restart. */
+private const val LAST_DEVICE_PREFERENCES = "hyperqcy_last_device"
+private const val KEY_LAST_CONTROL_ADDRESS = "control_address"
+private const val KEY_LAST_CONTROL_NAME = "control_name"
+private const val KEY_LAST_MEDIA_ADDRESS = "media_address"
+private const val KEY_LAST_MEDIA_NAME = "media_name"
+private const val KEY_LAST_FAMILY = "family"
+private const val KEY_LAST_NEW_JIELI = "new_jieli"
+private const val KEY_LAST_HAS_NEW_JIELI = "has_new_jieli"
+
+/** Let the first frame and the runtime-permission result settle before connecting. */
+private const val AUTO_CONNECT_STARTUP_DELAY_MILLIS = 700L
+
+/** Minimum gap between automatic reconnect attempts, so resumes do not hammer the radio. */
+private const val AUTO_CONNECT_RETRY_MILLIS = 20_000L
+
+/** Wait for the connect-time protocol handshake before reapplying a saved AutoEq profile. */
+private const val AUTO_EQ_REAPPLY_DELAY_MILLIS = 1_200L
+
+/**
+ * Equaliser range the vendor's control panel declares for [deviceName]: ±6 dB on the T13
+ * family (T13 ANC panel, `mindb`/`maxdb` 6) and ±8 dB on the H3. Fitting AutoEQ to the
+ * model's own range keeps the curve's shape instead of writing past what the UI allows.
+ */
+internal fun autoEqLimitDbFor(deviceName: String?): Int =
+    if (deviceName.orEmpty().contains("t13", ignoreCase = true)) 6 else 8
+
+/** Outcome of applying an AutoEq profile, shown on the AutoEQ page. */
+sealed interface AutoEqStatus {
+    /** [bandCount] bands were written; [classic] means the 10-band SDK equaliser. */
+    data class Applied(val profileName: String, val bandCount: Int, val classic: Boolean) : AutoEqStatus
+
+    /** The headset reported neither a parametric nor a graphic equaliser. */
+    data class Unavailable(val profileName: String) : AutoEqStatus
+}
+
+/**
+ * Thin UI-facing wrapper over [QcySession].
+ *
+ * Every feature the headset has not reported stays `null`, which is what the pages use
+ * to hide unsupported controls instead of guessing.
+ */
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val scanner = BleScanner(application)
+    private val session = QcySession(application)
+
+    /** Phone-side automation (sleep timer, noise schedule, alerts, per-device profile). */
+    private val automation = DeviceAutomationEngine(application, session, viewModelScope)
+    val automationState = automation.state
+
+    val connectionState = session.connectionState
+    val transport = session.transport
+    val battery = session.battery
+    val noiseMode = session.noiseMode
+    val ancSetting = session.ancSetting
+    val equalizer = session.equalizer
+    val equalizerLeft = session.equalizerLeft
+    val equalizerRight = session.equalizerRight
+
+    /** Ten-band SDK equaliser, for models whose panel has no parametric EQ (e.g. T13 ANC). */
+    val classicEq = session.classicEq
+    val touchSettings = session.touchSettings
+    val gameMode = session.gameMode
+    val gameConfig = session.gameConfig
+    val inEarDetection = session.inEarDetection
+    val wearDetection = session.wearDetection
+    val sleepMode = session.sleepMode
+    val monitor = session.monitor
+    val ldac = session.ldac
+    val multipoint = session.multipoint
+    val windDetection = session.windDetection
+    val promptVolume = session.promptVolume
+    val autoPowerOff = session.autoPowerOff
+    val balance = session.balance
+    val pairName = session.pairName
+    val volume = session.volume
+    val ledEffect = session.ledEffect
+    val ledSwitch = session.ledSwitch
+    val musicState = session.musicState
+    val spaceAudio = session.spaceAudio
+    val spaceAudioMode = session.spaceAudioMode
+    val musicMode = session.musicMode
+    val envAdaptation = session.envAdaptation
+    val focusMode = session.focusMode
+    val hearHealth = session.hearHealth
+    val inEarSensitivity = session.inEarSensitivity
+    val playMode = session.playMode
+    val maxEqCount = session.maxEqCount
+    val headActionEnabled = session.headActionEnabled
+    val headActions = session.headActions
+    val compactness = session.compactness
+    val aiAnc = session.aiAnc
+    val aiAncDefaults = session.aiAncDefaults
+    val aiAncConfigs = session.aiAncConfigs
+    val aiPick = session.aiPick
+    val touchTestEvent = session.touchTestEvent
+
+    /** Every cmd-13 report, repeats included, for the touch-check screen. */
+    val touchTestReports = session.touchTestReports
+    val firmwareVersion = session.firmwareVersion
+    val alarms = session.alarms
+    val pairedPhones = session.pairedPhones
+    val phoneActionStatus = session.phoneActionStatus
+
+    private val _devices = MutableStateFlow<List<DiscoveredDevice>>(emptyList())
+    val devices: StateFlow<List<DiscoveredDevice>> = _devices.asStateFlow()
+
+    private val _connectedDevice = MutableStateFlow<DiscoveredDevice?>(null)
+    val connectedDevice: StateFlow<DiscoveredDevice?> = _connectedDevice.asStateFlow()
+
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    /** True while an automatic reconnect is opening the saved headset. */
+    private val _reconnecting = MutableStateFlow(false)
+    val reconnecting: StateFlow<Boolean> = _reconnecting.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    /** In-flight [launch] actions; "Applying…" is on while this is above zero. */
+    private var busyOps = 0
+    /** Delayed clear that keeps the state from strobing between back-to-back actions. */
+    private var busySettleJob: Job? = null
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _mediaStatus = MutableStateFlow<String?>(null)
+    val mediaStatus: StateFlow<String?> = _mediaStatus.asStateFlow()
+
+    private val appearancePrefs = getApplication<Application>()
+        .getSharedPreferences(APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
+
+    private val lastDevicePrefs = getApplication<Application>()
+        .getSharedPreferences(LAST_DEVICE_PREFERENCES, Context.MODE_PRIVATE)
+
+    /** The automatic reconnect attempt in flight, if any. */
+    private var autoConnectJob: Job? = null
+
+    /** When [ensureConnection] last tried, so resume events do not repeat it immediately. */
+    private var lastAutoConnectMillis: Long? = null
+
+    /** Set while an automatic reconnect is running; audio failures then stay quiet. */
+    private var silentMediaRequest = false
+
+    private val _interfaceStyle = MutableStateFlow(
+        InterfaceStyle.entries.firstOrNull {
+            it.name == appearancePrefs.getString(KEY_INTERFACE_STYLE, null)
+        } ?: InterfaceStyle.Miuix,
+    )
+    val interfaceStyle: StateFlow<InterfaceStyle> = _interfaceStyle.asStateFlow()
+
+    /** Switches the component family; the choice survives the next launch. */
+    fun setInterfaceStyle(style: InterfaceStyle) {
+        appearancePrefs.edit().putString(KEY_INTERFACE_STYLE, style.name).apply()
+        _interfaceStyle.value = style
+    }
+
+    private val _uiLanguage = MutableStateFlow(
+        UiLanguage.fromStored(appearancePrefs.getString(KEY_UI_LANGUAGE, null)),
+    )
+    val uiLanguage: StateFlow<UiLanguage> = _uiLanguage.asStateFlow()
+
+    /** Switches the UI language; the choice survives the next launch. */
+    fun setUiLanguage(language: UiLanguage) {
+        appearancePrefs.edit().putString(KEY_UI_LANGUAGE, language.name).apply()
+        _uiLanguage.value = language
+    }
+
+    private var scanJob: Job? = null
+    private var mediaTimeout: Job? = null
+    private var pendingMediaAddress: String? = null
+    private var pendingMediaName: String = ""
+
+    /** Control endpoint and display name the automation engine is keyed by. */
+    private var automationTarget: Pair<String, String>? = null
+
+    // --- state the init block below touches ---
+    // Declared before `init`: Kotlin runs initializers in declaration order, and the
+    // connection-state collector emits its current value synchronously when it starts, so
+    // anything it writes must already exist by then.
+
+    /** Bundled AutoEq correction profiles for QCY models. */
+    val autoEqProfiles: List<AutoEqProfile> = QcyAutoEqProfiles.profiles
+
+    private val _autoEqStatus = MutableStateFlow<AutoEqStatus?>(null)
+    val autoEqStatus: StateFlow<AutoEqStatus?> = _autoEqStatus.asStateFlow()
+
+    /** The profile saved for the connected headset, if any; reapplied on every connect. */
+    private val _savedAutoEqProfile = MutableStateFlow<String?>(null)
+    val savedAutoEqProfile: StateFlow<String?> = _savedAutoEqProfile.asStateFlow()
+
+    private var autoEqReapplyJob: Job? = null
+
+    /** Report files on disk, newest first, for the compare pickers. */
+    private val _savedProbeReports = MutableStateFlow<List<SavedProbeReport>>(emptyList())
+    val savedProbeReports: StateFlow<List<SavedProbeReport>> = _savedProbeReports.asStateFlow()
+
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            handleMediaBroadcast(context, intent, sentFromPackage, sentFromUid)
+        }
+    }
+
+    /**
+     * Watches for the remembered headset coming back.
+     *
+     * QcySession retries a dropped link a few times, but a headset that was off or in its case
+     * comes back later than that. Android announces every new ACL link; when it is the saved
+     * headset, the session is re-opened without the user touching the app.
+     */
+    private val aclReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
+            val device = intent.getParcelableExtra(
+                BluetoothDevice.EXTRA_DEVICE,
+                BluetoothDevice::class.java,
+            ) ?: return
+            if (!isRememberedEndpoint(device)) return
+            ensureConnection()
+        }
+    }
+
+    /** True when [device] is the saved control or audio identity of the last headset. */
+    private fun isRememberedEndpoint(device: BluetoothDevice): Boolean {
+        val address = runCatching { device.address }.getOrNull()
+        val control = lastDevicePrefs.getString(KEY_LAST_CONTROL_ADDRESS, null)
+        if (control == null) return false
+        if (address != null && (address.equals(control, true) ||
+                address.equals(lastDevicePrefs.getString(KEY_LAST_MEDIA_ADDRESS, null), true))
+        ) {
+            return true
+        }
+        // Addresses can be random per boot on some firmware; fall back to the model name.
+        val savedName = lastDevicePrefs.getString(KEY_LAST_CONTROL_NAME, null) ?: return false
+        val arrivingName = runCatching { device.name }.getOrNull() ?: return false
+        val savedKey = BleScanner.baseKeyOf(savedName)
+        return savedKey.isNotEmpty() && savedKey == BleScanner.baseKeyOf(arrivingName)
+    }
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(ModuleContract.ACTION_CONNECT_MEDIA_RESULT)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+        }
+        getApplication<Application>().registerReceiver(
+            mediaReceiver,
+            filter,
+            Context.RECEIVER_EXPORTED,
+        )
+        // A protected system broadcast, so it can stay unexported.
+        getApplication<Application>().registerReceiver(
+            aclReceiver,
+            IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
+        // Hold the process up for as long as a session is open. Without this Android caches the
+        // app seconds after the UI leaves the foreground and later kills it, which silently ends
+        // the GATT session and every notification the headset pushes.
+        viewModelScope.launch {
+            connectionState.collect { state ->
+                when (state) {
+                    is ConnectionState.Connected -> {
+                        ConnectionKeepAliveService.start(
+                            getApplication(),
+                            _connectedDevice.value?.displayName ?: state.address,
+                        )
+                        // Attach here rather than in connect(): a session that drops and is
+                        // re-opened by QcySession's reconnect loop goes through this state
+                        // again, and the automation has to come back with it.
+                        automationTarget?.let { (address, name) -> automation.attach(address, name) }
+                        scheduleAutoEqReapply(state.address)
+                    }
+                    ConnectionState.Disconnected,
+                    is ConnectionState.Failed,
+                    -> {
+                        autoEqReapplyJob?.cancel()
+                        autoEqReapplyJob = null
+                        _savedAutoEqProfile.value = null
+                        ConnectionKeepAliveService.stop(getApplication())
+                        automationTarget = null
+                        automation.detach()
+                    }
+                    ConnectionState.Connecting -> Unit
+                }
+            }
+        }
+        // Android drops the GATT link along with the process, so after the app is swiped away
+        // the headset is still paired but no longer controlled. Re-open the last session on
+        // launch; an explicit disconnect or "Forget" clears the saved headset and opts out.
+        ensureConnection()
+        refreshSavedProbeReports()
+    }
+
+    private val _backgroundAlertsEnabled = MutableStateFlow(
+        BackgroundConnectionMonitor.isEnabled(application),
+    )
+    val backgroundAlertsEnabled: StateFlow<Boolean> = _backgroundAlertsEnabled.asStateFlow()
+
+    // --- scanning / connection ---
+
+    fun toggleScan() {
+        if (scanJob?.isActive == true) stopScan() else startScan()
+    }
+
+    fun stopScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _scanning.value = false
+    }    /**
+     * Opens the control session and, when the headset has a separate audio identity, asks the
+     * system bridge to bring up its classic A2DP connection.
+     *
+     * The two identities are listed separately, so tapping either one resolves the same pair:
+     * the companion address serves the GATT session, the classic address serves audio.
+     */
+    fun connect(device: DiscoveredDevice) {
+        // A manual choice wins over the automatic reconnect, which may still be in flight.
+        autoConnectJob?.cancel()
+        autoConnectJob = null
+        stopScan()
+        val named = device.withBestName()
+        val endpoints = resolveHeadsetEndpoints(named, _devices.value)
+        val control = endpoints.control
+        val media = endpoints.media
+        val monitorDevice = media ?: control
+        // The control endpoint is the companion when the headset advertises one, so this key
+        // is the same no matter which of the two scan rows the user tapped.
+        automationTarget = control.address to named.displayName
+        _backgroundAlertsEnabled.value = BackgroundConnectionMonitor.configureForDevice(
+            getApplication(),
+            monitorDevice.address,
+            monitorDevice.name ?: named.displayName,
+        )
+        if (endpoints.splitsAudio && media != null) {
+            requestMediaConnection(media)
+        }
+        launch {
+            session.connect(
+                address = control.address,
+                name = control.name ?: named.displayName,
+                newJieLi = control.advertisement?.isNewJieLi,
+                family = control.family,
+            )
+            _connectedDevice.value = named
+            rememberSession(control, media)
+        }
+    }
+
+    /**
+     * Re-opens the session for the headset that was connected when the app was last used.
+     *
+     * Called on launch and again whenever the app returns to the foreground, at most once per
+     * [AUTO_CONNECT_RETRY_MILLIS]. It stays silent: a headset that is off or out of range must
+     * not produce an error dialog over the device list. An explicit [disconnect] or
+     * [forgetDevice] clears the remembered headset, so neither auto-connects afterwards.
+     */
+    fun ensureConnection() {
+        if (autoConnectJob?.isActive == true) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = lastAutoConnectMillis
+        if (last != null && now - last < AUTO_CONNECT_RETRY_MILLIS) return
+        lastAutoConnectMillis = now
+        autoConnectJob = viewModelScope.launch {
+            try {
+                autoConnectRemembered()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A headset that is off or out of range must not raise an error on startup;
+                // the user can still connect by hand from the device list.
+            }
+        }
+    }
+
+    private suspend fun autoConnectRemembered() {
+        if (_busy.value || scanJob?.isActive == true) return
+        if (session.connectionState.value != ConnectionState.Disconnected) return
+        val preferences = lastDevicePrefs
+        val controlAddress = preferences.getString(KEY_LAST_CONTROL_ADDRESS, null) ?: return
+        val controlName = preferences.getString(KEY_LAST_CONTROL_NAME, null)
+        val mediaAddress = preferences.getString(KEY_LAST_MEDIA_ADDRESS, null)
+        val mediaName = preferences.getString(KEY_LAST_MEDIA_NAME, null)
+        val hasNewJieLi = preferences.getBoolean(KEY_LAST_HAS_NEW_JIELI, false)
+        val newJieLi = if (hasNewJieLi) preferences.getBoolean(KEY_LAST_NEW_JIELI, false) else null
+        val family = preferences.getString(KEY_LAST_FAMILY, null)
+            ?.let { stored -> dev.hyperqcy.protocol.QcyFamily.entries.firstOrNull { it.name == stored } }
+
+        val bluetoothOn = runCatching {
+            getApplication<Application>()
+                .getSystemService(android.bluetooth.BluetoothManager::class.java)
+                ?.adapter
+                ?.isEnabled == true
+        }.getOrDefault(false)
+        if (!bluetoothOn) return
+
+        delay(AUTO_CONNECT_STARTUP_DELAY_MILLIS)
+        // The user may have connected, started a scan or left in the meantime.
+        if (_busy.value || scanJob?.isActive == true) return
+        if (session.connectionState.value != ConnectionState.Disconnected) return
+        if (lastDevicePrefs.getString(KEY_LAST_CONTROL_ADDRESS, null) != controlAddress) return
+
+        val control = rememberedDevice(controlAddress, controlName)
+        val media = mediaAddress
+            ?.takeIf { !it.equals(controlAddress, ignoreCase = true) }
+            ?.let { rememberedDevice(it, mediaName) }
+            ?: rememberedDevice(controlAddress, controlName)
+
+        automationTarget = control.address to control.displayName
+        _backgroundAlertsEnabled.value = BackgroundConnectionMonitor.configureForDevice(
+            getApplication(),
+            media.address,
+            media.name ?: control.displayName,
+        )
+        if (media.address != control.address) requestMediaConnection(media, silent = true)
+        if (_devices.value.isEmpty()) {
+            // Show the remembered headset while the scan list is otherwise empty.
+            _devices.value = listOf(control, media).distinctBy { it.address }
+        }
+
+        _reconnecting.value = true
+        try {
+            session.connect(
+                address = control.address,
+                name = control.name ?: control.displayName,
+                newJieLi = newJieLi,
+                family = family,
+            )
+            _connectedDevice.value = control
+        } finally {
+            _reconnecting.value = false
+        }
+    }
+
+    /** A scan result rebuilt from storage, with no advertisement to parse. */
+    private fun rememberedDevice(address: String, name: String?): DiscoveredDevice =
+        DiscoveredDevice(
+            address = address,
+            name = name,
+            rssi = Int.MIN_VALUE,
+            serviceUuids = emptyList(),
+            manufacturerData = emptyMap(),
+            lastSeenMillis = System.currentTimeMillis(),
+            isBonded = true,
+        )
+
+    /** Saves the pair so the next launch can re-open the same endpoints. */
+    private fun rememberSession(control: DiscoveredDevice, media: DiscoveredDevice?) {
+        val newJieLi = control.advertisement?.isNewJieLi
+        lastDevicePrefs.edit()
+            .putString(KEY_LAST_CONTROL_ADDRESS, control.address)
+            .putString(KEY_LAST_CONTROL_NAME, control.name)
+            .putString(KEY_LAST_MEDIA_ADDRESS, media?.address)
+            .putString(KEY_LAST_MEDIA_NAME, media?.name)
+            .putString(KEY_LAST_FAMILY, control.family?.name)
+            .putBoolean(KEY_LAST_NEW_JIELI, newJieLi == true)
+            .putBoolean(KEY_LAST_HAS_NEW_JIELI, newJieLi != null)
+            .apply()
+    }
+
+    /** Forgets the saved headset so the app does not reconnect to it by itself. */
+    private fun forgetRememberedSession() {
+        lastDevicePrefs.edit().clear().apply()
+    }
+
+    /**
+     * Fills in a name the advertisement did not carry.
+     *
+     * Early scan results often have no name at all; taking the placeholder "QCY headset" at
+     * face value would also make the H3 look like an unnamed device, which disables its
+     * button map. A named scan result for the same address, or the bonded device's system
+     * name, is authoritative.
+     */
+    private fun DiscoveredDevice.withBestName(): DiscoveredDevice {
+        if (!name.isNullOrBlank()) return this
+        val known = _devices.value
+            .firstOrNull { it.address.equals(address, ignoreCase = true) }
+            ?.name
+            ?.takeIf { it.isNotBlank() }
+        val system = runCatching {
+            getApplication<Application>()
+                .getSystemService(android.bluetooth.BluetoothManager::class.java)
+                ?.adapter
+                ?.getRemoteDevice(address)
+                ?.name
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        return copy(name = known ?: system ?: name)
+    }
+
+    fun disconnect() {
+        viewModelScope.launch {
+            autoConnectJob?.cancel()
+            autoConnectJob = null
+            forgetRememberedSession()
+            runCatching { session.disconnect() }
+            _connectedDevice.value = null
+            _devices.value = emptyList()
+        }
+    }
+
+    /**
+     * Drops the current headset and stops background reconnection.
+     * TODO: real unpair — `removeBond` is a hidden API, so the system bond remains.
+     */
+    fun forgetDevice() {
+        viewModelScope.launch {
+            autoConnectJob?.cancel()
+            autoConnectJob = null
+            forgetRememberedSession()
+            runCatching { session.disconnect() }
+            BackgroundConnectionMonitor.setEnabled(getApplication(), false)
+            _backgroundAlertsEnabled.value = false
+            _connectedDevice.value = null
+            _devices.value = emptyList()
+        }
+    }
+
+    fun setBackgroundAlertsEnabled(enabled: Boolean) {
+        BackgroundConnectionMonitor.setEnabled(getApplication(), enabled)
+        _backgroundAlertsEnabled.value = enabled
+    }
+
+    // --- noise control ---
+
+    fun setNoiseMode(mode: NoiseMode) = launch { session.setNoiseMode(mode) }
+
+    fun setAncScene(scene: AncScene) = launch { session.setAnc(NoiseCommands.forScene(scene)) }
+
+    fun setAncLevel(level: Int) {
+        val clamped = level.coerceIn(0, 100)
+        // An unreported ANC setting is not a reason to refuse the write: models such as the
+        // T13 ANC can be driven with a scene even when the read never answered.
+        launch { session.setAncLevel(clamped) }
+    }
+
+    fun setAnc(setting: AncSetting) = launch { session.setAnc(setting) }
+
+    fun setMonitor(enabled: Boolean) = launch { session.setMonitor(enabled) }
+    fun setWindDetection(enabled: Boolean) = launch { session.setWindDetection(enabled) }
+    fun setEnvAdaptation(value: Int) = launch { session.setEnvAdaptation(value) }
+    fun setFocusMode(value: Int) = launch { session.setFocusMode(value) }
+    fun setSpaceAudio(enabled: Boolean) = launch { session.setSpaceAudio(enabled) }
+    fun setSpaceAudioMode(value: Int) = launch { session.setSpaceAudioMode(value) }
+
+    // --- sound ---
+
+    fun setEqualizer(setting: EqSettings) = launch { session.setEqualizer(setting) }
+
+    /** Applies a band-gain change to [target] — shared, left, or right, as reported. */
+    fun setEqBand(target: EqSettings, index: Int, gainCentiDb: Int) {
+        clearSavedAutoEq()
+        launch { session.setEqualizer(target.withBandGain(index, gainCentiDb)) }
+    }
+
+    fun setEqPreset(target: EqSettings, index: Int) {
+        clearSavedAutoEq()
+        launch { session.setEqualizer(target.withPreset(index)) }
+    }
+
+    fun setEqMasterGain(target: EqSettings, centiDb: Int) {
+        clearSavedAutoEq()
+        launch { session.setEqualizer(target.copy(masterGainCentiDb = centiDb)) }
+    }
+
+    /** Standard preset, flat bands, zero master gain. */
+    fun resetEqualizer(target: EqSettings) {
+        clearSavedAutoEq()
+        launch {
+            session.setEqualizer(
+                target.copy(
+                    index = 0,
+                    masterGainCentiDb = 0,
+                    bands = target.bands.map { it.copy(gainCentiDb = 0) },
+                ),
+            )
+        }
+    }
+
+    // --- SDK graphic equaliser (models without a parametric EQ, e.g. T13 ANC) ---
+
+    fun setClassicEqPreset(index: Int) {
+        clearSavedAutoEq()
+        launch { session.setClassicEqPreset(index) }
+    }
+
+    fun setClassicEqBand(index: Int, gainDb: Int, baseGains: List<Int>? = null) {
+        clearSavedAutoEq()
+        launch { session.setClassicEqBand(index, gainDb, baseGains) }
+    }
+
+    /**
+     * Rewrites [target] on [deviceName]'s panel ten-band parametric grid (the H3 panel:
+     * 55 Hz – 22 kHz). The vendor panel's layout is the whole EQ surface for that model;
+     * a preset reports fewer bands, so this opens the remaining bands for editing.
+     */
+    fun usePanelEqLayout(target: EqSettings, deviceName: String?) {
+        val layout = EqPanelPresets.layoutFor(deviceName) ?: return
+        clearSavedAutoEq()
+        launch { session.setEqualizer(target.onPanelLayout(layout)) }
+    }
+
+    fun resetClassicEq() {
+        clearSavedAutoEq()
+        launch { session.resetClassicEq() }
+    }
+
+    fun requestClassicEq() = launch { session.requestClassicEq() }
+
+    fun setMusicMode(value: Int) = launch { session.setMusicMode(value) }
+    fun setPlayMode(value: Int) = launch { session.setPlayMode(value) }
+    fun musicControl(action: MusicAction) = launch { session.musicControl(action) }
+    fun setLdac(enabled: Boolean) = launch { session.setLdac(enabled) }
+
+    fun setMultipoint(enabled: Boolean) = launch { session.setMultipoint(enabled) }
+
+    fun setCompactnessEnabled(enabled: Boolean) = launch {
+        session.setCompactnessEnabled(enabled)
+    }
+
+    fun setAiAncEnabled(enabled: Boolean) = launch { session.setAiAncEnabled(enabled) }
+
+    fun setAiAncConfig(entry: AiAncState) = launch { session.setAiAncConfig(entry) }
+
+    fun resetAiAncConfigs() = launch { session.resetAiAncConfigs() }
+
+    fun enterAiAncPreview() = launch { session.enterAiAncPreview() }
+
+    fun previewAiAnc(mode: Int, subScene: Int, noiseValue: Int) = launch {
+        session.previewAiAnc(mode, subScene, noiseValue)
+    }
+
+    fun exitAiAncPreview() = launch { session.exitAiAncPreview() }
+
+    fun refreshAiAnc() = launch { session.requestAiAncConfig() }
+
+    fun setAiPick(enabled: Boolean, index: Int) = launch { session.setAiPick(enabled, index) }
+
+    fun addAlarm(hour: Int, minute: Int, cycle: Int) = launch {
+        session.addAlarm(hour, minute, cycle)
+    }
+
+    fun editAlarm(alarm: Alarm) = launch { session.editAlarm(alarm) }
+
+    fun setAlarmEnabled(id: Int, enabled: Boolean) = launch {
+        session.setAlarmEnabled(id, enabled)
+    }
+
+    fun deleteAlarm(id: Int) = launch { session.deleteAlarm(id) }
+
+    fun connectPairedPhone(mac: String) = launch { session.connectPairedPhone(mac) }
+
+    fun disconnectPairedPhone(mac: String) = launch { session.disconnectPairedPhone(mac) }
+
+    fun deletePairedPhone(mac: String) = launch { session.deletePairedPhone(mac) }
+
+    fun clearPhoneActionStatus() = session.clearPhoneActionStatus()
+
+    fun setBalance(value: Int) = launch { session.setBalance(value) }
+    fun setPromptVolume(current: Int) = launch { session.setPromptVolume(current) }
+    fun setVolume(left: Int, right: Int) = launch { session.setVolume(left, right) }
+
+    // --- touch ---
+
+    fun setTouchAction(gestureId: Int, action: TouchAction) = launch {
+        session.setTouchAction(gestureId, action)
+    }
+
+    fun setTouchSettings(settings: TouchSettings) = launch { session.setTouchSettings(settings) }
+
+    fun setHeadActionEnabled(enabled: Boolean) = launch { session.setHeadActionEnabled(enabled) }
+
+    fun setHeadAction(eventId: Int, funCmd: Int) = launch { session.setHeadAction(eventId, funCmd) }
+
+    fun setTouchTest(enabled: Boolean) = launch { session.setTouchTest(enabled) }
+
+    // --- detection ---
+
+    fun setWearDetection(setting: WearDetection) = launch { session.setWearDetection(setting) }
+    fun setInEarDetection(enabled: Boolean) = launch { session.setInEarDetection(enabled) }
+    fun setInEarSensitivity(value: Int) = launch { session.setInEarSensitivity(value) }
+
+    // --- modes / power ---
+
+    fun setGameMode(enabled: Boolean) = launch { session.setGameMode(enabled) }
+    fun setGameConfig(enabled: Boolean, tipEnabled: Boolean) = launch {
+        session.setGameConfig(enabled, tipEnabled)
+    }
+    fun setSleepMode(enabled: Boolean) = launch { session.setSleepMode(enabled) }
+    fun setAutoPowerOff(minutes: Int) = launch { session.setAutoPowerOff(minutes) }
+
+    // --- LED / case ---
+
+    fun setLedSwitch(enabled: Boolean) = launch { session.setLedSwitch(enabled) }
+    fun setLedEffect(effect: LedEffect) = launch { session.setLedEffect(effect) }
+    fun flashlight(on: Boolean) = launch { session.flashlight(on) }
+
+    // --- more ---
+
+    fun setPairName(name: String) = launch { session.setPairName(name) }
+    fun syncClock() = launch { session.syncClock() }
+    fun resetDefault() = launch { session.resetDefault() }
+    fun clearPairing() = launch { session.clearPairing() }
+    fun factoryReset() = launch { session.factoryReset() }
+
+    fun refresh() = launch { session.refresh() }
+
+    /**
+     * Re-reads the battery level without the busy indicator, so the UI can call it whenever it
+     * comes to the foreground and the displayed percentage never lags the headset.
+     */
+    fun refreshBattery() = viewModelScope.launch { session.refreshBattery() }
+
+    // --- phone features (enforced by the app, not the headset) ---
+
+    fun updateAutomation(config: DeviceAutomation) = automation.update(config)
+
+    fun saveAutomationProfile() = automation.saveProfile()
+
+    fun clearAutomationProfile() = automation.clearProfile()
+
+    // --- firmware probe (read-only diagnostics) ---
+
+    private val _probe = MutableStateFlow(ProbeRun())
+    val probeState: StateFlow<ProbeRun> = _probe.asStateFlow()
+    private var probeJob: Job? = null
+
+    /** Differences between the newest report and the one before it, when both parse. */
+    private val _probeDiff = MutableStateFlow<ProbeDiff?>(null)
+    val probeDiff: StateFlow<ProbeDiff?> = _probeDiff.asStateFlow()
+
+    /** The previous completed run's report, kept so the next run can be diffed against it. */
+    private var previousProbeReport: Pair<String, String>? = null
+
+    /**
+     * Probes every command id with a read request and writes a raw-frame report.
+     *
+     * Runs sequentially on purpose: some firmware drops answers to a tight burst, and the
+     * probe is meant to be a faithful record of what this headset does answer.
+     */
+    fun startFirmwareProbe(thorough: Boolean) {
+        if (probeJob?.isActive == true) return
+        previousProbeReport = _probe.value.reportText
+            ?.let { "the previous run" to it }
+        val device = _connectedDevice.value
+        val connected = connectionState.value as? ConnectionState.Connected
+        val ids = probeCommands(thorough)
+        // ADV-era firmware keeps much of its state in typed attributes; the sweep names one
+        // type per request, so the ones that answer are the ones the firmware really carries.
+        val advTypes = if (thorough && session.transport.value == Transport.JIELI) {
+            advProbeTypes(true)
+        } else {
+            emptyList()
+        }
+        val started = Date()
+        val transportName = when (session.transport.value) {
+            Transport.JIELI -> "JieLi RCSP"
+            Transport.A001 -> "QCY A001"
+            null -> "unknown"
+        }
+        _probe.value = ProbeRun(
+            running = true,
+            thorough = thorough,
+            total = ids.size + advTypes.size,
+            transport = transportName,
+        )
+        probeJob = viewModelScope.launch {
+            val entries = mutableListOf<ProbeEntry>()
+            val advEntries = mutableListOf<AdvProbeEntry>()
+            val pushes = mutableListOf<ProbePush>()
+            var answered = 0
+            var acknowledged = 0
+            // H3-class firmware reports most state as unprompted status frames rather than
+            // answers to FE 01 reads, so record those too. Custom-opcode frames are probe
+            // answers already counted per id; empty frames are bare ACKs.
+            val pushCollector = session.jieLiPackets?.let { packets ->
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    packets.collect { packet ->
+                        if (packet.isCommand || packet.opCode == RcspFrame.OPCODE_CUSTOM) {
+                            return@collect
+                        }
+                        if (packet.payload.isEmpty()) return@collect
+                        val hex = hexOf(RcspFrame.encode(packet))
+                        val existing = pushes.indexOfFirst { it.frameHex == hex }
+                        if (existing >= 0) {
+                            pushes[existing] = pushes[existing].copy(
+                                count = pushes[existing].count + 1,
+                            )
+                        } else {
+                            pushes += ProbePush(
+                                opcode = packet.opCode,
+                                frameHex = hex,
+                                decoded = describeReport(packet),
+                            )
+                        }
+                        _probe.update { it.copy(pushes = pushes.toList()) }
+                    }
+                }
+            }
+            // H3-class firmware pushes its state only while it has a reason to, and the
+            // status handshake normally runs at connect time — before the probe exists. Send
+            // that same read-only handshake again here so the pushes above have something to
+            // capture, and give the replies time to arrive before the sweep starts.
+            if (session.transport.value == Transport.JIELI) {
+                runCatching { session.provokeReports() }
+                delay(PROBE_PROVOKE_WAIT_MILLIS)
+            }
+            try {
+                for ((index, id) in ids.withIndex()) {
+                    if (!isActive) break
+                    // A throw means the link dropped (or the transport is gone); stop rather
+                    // than record every remaining id as unanswered.
+                    val probe = runCatching { session.probeCommand(id) }.getOrNull() ?: break
+                    entries += commandProbeEntry(id, probe)
+                    if (probe.answered) answered++
+                    if (probe.acknowledged) acknowledged++
+                    _probe.update {
+                        it.copy(
+                            processed = index + 1,
+                            answered = answered,
+                            acknowledged = acknowledged,
+                            entries = entries.toList(),
+                        )
+                    }
+                    delay(PROBE_COMMAND_GAP_MILLIS)
+                }
+                for ((index, type) in advTypes.withIndex()) {
+                    if (!isActive) break
+                    val probe = runCatching { session.probeAdvAttribute(type) }.getOrNull() ?: break
+                    advEntries += advProbeEntry(probe)
+                    _probe.update {
+                        it.copy(
+                            processed = ids.size + index + 1,
+                            advEntries = advEntries.toList(),
+                        )
+                    }
+                    delay(PROBE_COMMAND_GAP_MILLIS)
+                }
+            } finally {
+                pushCollector?.cancel()
+                val report = buildProbeReport(
+                    deviceName = device?.displayName ?: "QCY headset",
+                    address = connected?.address.orEmpty(),
+                    firmware = firmwareVersion.value?.leftString,
+                    transport = transportName,
+                    thorough = thorough,
+                    startedAt = started,
+                    entries = entries.toList(),
+                    advEntries = advEntries.toList(),
+                    pushes = pushes.toList(),
+                )
+                val file = writeProbeReport(getApplication(), report, started)
+                _probe.update {
+                    it.copy(
+                        running = false,
+                        reportPath = file?.absolutePath,
+                        reportText = report,
+                    )
+                }
+                updateProbeDiff(previousProbeReport, file?.name ?: "this run", report)
+                previousProbeReport = (file?.name ?: "this run") to report
+                refreshSavedProbeReports()
+            }
+        }
+    }
+
+    fun stopFirmwareProbe() {
+        probeJob?.cancel()
+    }
+
+    /**
+     * Compares two saved reports; the result appears on the probe page.
+     *
+     * Comparing the run before a setting was changed with the run after it is how an ADV
+     * attribute type gets named: whatever moved belongs to that setting.
+     */
+    fun compareProbeReports(beforePath: String, afterPath: String) {
+        val beforeFile = File(beforePath)
+        val afterFile = File(afterPath)
+        val beforeText = runCatching { beforeFile.readText() }.getOrNull()
+        val afterText = runCatching { afterFile.readText() }.getOrNull()
+        if (beforeText == null || afterText == null) {
+            _probeDiff.value = null
+            return
+        }
+        val before = parseProbeReport(beforeText)
+        val after = parseProbeReport(afterText)
+        _probeDiff.value = if (before != null && after != null) {
+            diffProbeReports(before, after, beforeFile.name, afterFile.name)
+        } else {
+            null
+        }
+    }
+
+    /** Reloads the report list shown by the compare pickers. */
+    fun refreshSavedProbeReports() {
+        val dir = getApplication<Application>().getExternalFilesDir(null)
+            ?: getApplication<Application>().filesDir
+        _savedProbeReports.value = listProbeReports(dir)
+    }
+
+    private fun updateProbeDiff(
+        before: Pair<String, String>?,
+        afterName: String,
+        afterText: String,
+    ) {
+        if (before == null) {
+            _probeDiff.value = null
+            return
+        }
+        val beforeSnapshot = parseProbeReport(before.second)
+        val afterSnapshot = parseProbeReport(afterText)
+        _probeDiff.value = if (beforeSnapshot != null && afterSnapshot != null) {
+            diffProbeReports(beforeSnapshot, afterSnapshot, before.first, afterName)
+        } else {
+            null
+        }
+    }
+
+    /** Re-reads the touch map when the headset has not reported it yet. */
+    fun reloadTouchSettings() = launch { session.requestKeyFunctions() }
+
+    // --- AutoEQ (its state is declared near the top, before init) ---
+
+
+    /**
+     * Fits [profile] onto the equaliser the connected headset reports and writes it.
+     *
+     * Parametric equalisers get the curve sampled at each reported band (hundredths of a
+     * decibel); models without one get the ten-band SDK graphic equaliser. Both are clamped
+     * to what the device accepts, with the whole curve shifted down rather than clipped so
+     * its shape survives.
+     */
+    fun applyAutoEq(profile: AutoEqProfile) {
+        launch {
+            val status = applyAutoEqToHeadset(profile)
+            _autoEqStatus.value = status
+            // A profile the user chose is remembered for this headset and reapplied the next
+            // time it connects; any manual EQ edit clears it again.
+            if (status is AutoEqStatus.Applied) saveAutoEqProfile(profile.name)
+        }
+    }
+
+    /** Stops reapplying the saved profile after a reconnect. */
+    fun clearSavedAutoEq() {
+        autoEqDeviceKeys().forEach { AutoEqStore.clear(getApplication(), it) }
+        _savedAutoEqProfile.value = null
+    }
+
+    private fun saveAutoEqProfile(profileName: String) {
+        val key = autoEqDeviceKeys().firstOrNull() ?: return
+        AutoEqStore.setProfile(getApplication(), key, profileName)
+        _savedAutoEqProfile.value = profileName
+    }
+
+    /**
+     * Addresses this headset is known by: the control endpoint used for storage and the
+     * address the GATT session actually opened on. They differ when the session had to fall
+     * back to the companion advertised next to the scanned identity.
+     */
+    private fun autoEqDeviceKeys(): List<String> = listOfNotNull(
+        automationTarget?.first,
+        (connectionState.value as? ConnectionState.Connected)?.address,
+    ).distinct()
+
+    /**
+     * Writes [profile] onto whatever equaliser the headset reports, without touching the
+     * saved choice. Returns the outcome for the status row.
+     */
+    private suspend fun applyAutoEqToHeadset(profile: AutoEqProfile): AutoEqStatus {
+        val limitDb = autoEqLimitDbFor(
+            _connectedDevice.value?.name ?: _connectedDevice.value?.displayName,
+        )
+        val parametric = listOfNotNull(
+            session.equalizer.value,
+            session.equalizerLeft.value,
+            session.equalizerRight.value,
+        ).distinctBy { it.command }
+        if (parametric.isNotEmpty()) {
+            parametric.forEach { target ->
+                val frequencies = target.bands.map { it.frequencyHz }
+                val gains = AutoEq.bandGainsCentiDb(
+                    profile,
+                    frequencies,
+                    limitCentiDb = limitDb * 100,
+                )
+                val updated = target.copy(
+                    bands = target.bands.mapIndexed { index, band ->
+                        band.copy(gainCentiDb = gains.getOrElse(index) { band.gainCentiDb })
+                    },
+                )
+                session.setEqualizer(updated)
+            }
+            return AutoEqStatus.Applied(
+                profileName = profile.name,
+                bandCount = parametric.first().bands.size,
+                classic = false,
+            )
+        }
+
+        // A JieLi headset without a reported SDK curve still takes the write — the vendor
+        // app sends it without a read too — so the graphic path does not require a report.
+        val classic = session.classicEq.value
+        if (classic != null || session.transport.value == Transport.JIELI) {
+            val gains = AutoEq.bandGains(profile, limitDb = limitDb)
+            session.setClassicEqCurve(gains)
+            return AutoEqStatus.Applied(
+                profileName = profile.name,
+                bandCount = gains.size,
+                classic = true,
+            )
+        }
+
+        return AutoEqStatus.Unavailable(profile.name)
+    }
+
+    /**
+     * Reapplies the profile saved for [address] shortly after a session opens.
+     *
+     * The delay covers the protocol handshake: the EQ state that decides between the
+     * parametric and graphic paths is only known once that has run.
+     */
+    private fun scheduleAutoEqReapply(address: String) {
+        val context = getApplication<Application>()
+        val savedName = (listOf(address) + autoEqDeviceKeys()).distinct()
+            .firstNotNullOfOrNull { AutoEqStore.profileName(context, it) }
+        _savedAutoEqProfile.value = savedName
+        val profile = savedName?.let { name ->
+            autoEqProfiles.firstOrNull { it.name == name }
+        } ?: return
+        autoEqReapplyJob?.cancel()
+        autoEqReapplyJob = viewModelScope.launch {
+            delay(AUTO_EQ_REAPPLY_DELAY_MILLIS)
+            if (session.transport.value == null) return@launch
+            runCatching {
+                val status = applyAutoEqToHeadset(profile)
+                _autoEqStatus.value = status
+            }
+        }
+    }
+
+    fun clearError() {
+        _error.value = null
+    }
+
+    // --- internals ---
+
+    private fun hexOf(bytes: ByteArray): String =
+        bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+
+    /**
+     * Human-readable content of a device-initiated status frame, or null if unknown.
+     *
+     * On H3-class firmware the button map arrives in the `GET_ADV_INFO` reply on opcode `C1`,
+     * in the same ADV-info attribute format older firmware uses. Anything outside that opcode
+     * is left undecoded rather than guessed at.
+     */
+    private fun describeReport(packet: RcspPacket): String? {
+        if (packet.opCode != RcspFrame.OPCODE_STATUS) return null
+        val adv = JieLiAdvInfo.parse(packet.payload)
+        val parts = buildList {
+            adv.battery?.let { battery ->
+                if (battery.isAggregate || !battery.hasCase) {
+                    add("battery ${battery.leftPercent}%")
+                } else {
+                    add(
+                        "battery L${battery.leftPercent}% R${battery.rightPercent}% " +
+                            "case ${battery.casePercent}%",
+                    )
+                }
+            }
+            if (adv.battery == null) {
+                H3Commands.batteryPercent(packet.payload)?.let { add("battery $it%") }
+            }
+            adv.noise?.let { noise ->
+                val mode = noise.noiseMode?.name ?: "mode ${noise.mode}"
+                add("noise $mode at ${noise.levelPercent}%")
+            }
+            adv.touchSettings?.let { touch ->
+                if (touch.actions.isNotEmpty()) {
+                    val map = touch.actions.entries.sortedBy { it.key }
+                        .joinToString { (key, function) -> "0x%04X→%d".format(key, function) }
+                    add("button map $map")
+                }
+            }
+            adv.attributes[JieLiAdvInfo.TYPE_DEVICE_NAME]?.let { value ->
+                val name = value.toString(Charsets.UTF_8).trim { it == '\u0000' || it == ' ' }
+                if (name.isNotEmpty()) add("name \"$name\"")
+            }
+            // Attributes this app does not decode yet are printed raw: they are the only
+            // lead the probe can give on a feature the stock control panel never exposes.
+            val decodedTypes = setOf(
+                JieLiAdvInfo.TYPE_BATTERY,
+                JieLiAdvInfo.TYPE_DEVICE_NAME,
+                JieLiAdvInfo.TYPE_NOISE_MODE,
+                JieLiAdvInfo.TYPE_TOUCH_SETTINGS,
+            )
+            adv.attributes
+                .filterKeys { it !in decodedTypes }
+                .toSortedMap()
+                .forEach { (type, value) -> add("attr $type=${hexOf(value)}") }
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    /**
+     * Runs a user action and keeps the "Applying…" state steady for its duration.
+     *
+     * Actions overlap: a slider commit, the re-read that follows it and the next tap can all
+     * be in flight together. Toggling a plain boolean for each one made the top bar blink
+     * between the device name and "Applying…" several times a second, which read as the whole
+     * screen flickering. [busyOps] counts the actions instead, and [busySettleJob] keeps the
+     * state visible for a short tail so consecutive actions join into one uninterrupted
+     * "Applying…" rather than a strobe.
+     */
+    private fun launch(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            busyOps++
+            busySettleJob?.cancel()
+            busySettleJob = null
+            _busy.value = true
+            _error.value = null
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = friendlyMessage(e)
+            } finally {
+                busyOps--
+                if (busyOps <= 0) {
+                    busyOps = 0
+                    busySettleJob = viewModelScope.launch {
+                        delay(BUSY_SETTLE_MILLIS)
+                        if (busyOps == 0) _busy.value = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startScan() {
+        // Scanning is an explicit user action; do not open the remembered session underneath it.
+        autoConnectJob?.cancel()
+        autoConnectJob = null
+        _error.value = null
+        _devices.value = scanner.bondedQcyDevices()
+        scanJob = viewModelScope.launch {
+            _scanning.value = true
+            try {
+                scanner.scan().collect { device ->
+                    _devices.update { current ->
+                        val existing = current.firstOrNull { it.address == device.address }
+                        // A later advertisement can arrive without a name or without its
+                        // service list; keep whatever the earlier result already knew so the
+                        // headset never regresses to "QCY headset".
+                        val merged = device.copy(
+                            name = device.name?.takeIf { it.isNotBlank() } ?: existing?.name,
+                            serviceUuids = device.serviceUuids.ifEmpty { existing?.serviceUuids.orEmpty() },
+                            manufacturerData = device.manufacturerData
+                                .ifEmpty { existing?.manufacturerData.orEmpty() },
+                            isBonded = device.isBonded || existing?.isBonded == true,
+                        )
+                        (current.filterNot { it.address == device.address } + merged)
+                            .sortedWith(
+                                compareByDescending<DiscoveredDevice> { it.isBonded }
+                                    .thenByDescending { it.rssi },
+                            )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = "Scanning failed. Turn Bluetooth off and on, then try again."
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    /**
+     * Asks the system bridge to start the classic audio connection for [media].
+     *
+     * The request is acknowledged by the Bluetooth process only while the HyperQCY module is
+     * running there, so silence means the module is not enabled for `com.android.bluetooth`.
+     */
+    private fun requestMediaConnection(media: DiscoveredDevice, silent: Boolean = false) {
+        silentMediaRequest = silent
+        pendingMediaAddress = media.address
+        pendingMediaName = media.displayName
+        mediaTimeout?.cancel()
+        mediaTimeout = viewModelScope.launch {
+            delay(MEDIA_CONNECT_TIMEOUT_MILLIS)
+            if (pendingMediaAddress == media.address) {
+                finishMedia(
+                    if (silentMediaRequest) {
+                        null
+                    } else {
+                        "No audio connection — the HyperQCY module is not active for " +
+                            "com.android.bluetooth."
+                    },
+                )
+            }
+        }
+        MediaLink.request(getApplication(), media.address)
+    }
+
+    private fun handleMediaBroadcast(
+        context: Context,
+        intent: Intent,
+        senderPackage: String?,
+        senderUid: Int,
+    ) {
+        when (intent.action) {
+            ModuleContract.ACTION_CONNECT_MEDIA_RESULT -> {
+                if (!MediaLink.acceptsResult(context, senderPackage, senderUid)) return
+                val result = MediaLink.readResult(intent) ?: return
+                if (result.address != pendingMediaAddress) return
+                if (result.accepted) {
+                    // The module is live in the Bluetooth process; A2DP state will follow.
+                    mediaTimeout?.cancel()
+                    mediaTimeout = null
+                } else {
+                    finishMedia(
+                        if (silentMediaRequest) {
+                            null
+                        } else {
+                            "The Bluetooth process refused the audio connection."
+                        },
+                    )
+                }
+            }
+
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
+                val device = intent.getParcelableExtra(
+                    BluetoothDevice.EXTRA_DEVICE,
+                    BluetoothDevice::class.java,
+                ) ?: return
+                if (device.address != pendingMediaAddress) return
+                val state = intent.getIntExtra(
+                    BluetoothProfile.EXTRA_STATE,
+                    BluetoothProfile.STATE_DISCONNECTED,
+                )
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    finishMedia("Audio connected to $pendingMediaName")
+                }
+            }
+        }
+    }
+
+    private fun finishMedia(message: String?) {
+        mediaTimeout?.cancel()
+        mediaTimeout = null
+        pendingMediaAddress = null
+        silentMediaRequest = false
+        _mediaStatus.value = message
+    }
+
+    /** Clears the one-shot media status after the UI has shown it. */
+    fun clearMediaStatus() {
+        _mediaStatus.value = null
+    }
+
+    private fun friendlyMessage(e: Exception): String = when (e) {
+        is UnsupportedHeadsetException ->
+            "This headset does not expose QCY controls over Bluetooth LE."
+
+        else -> {
+            val message = e.message.orEmpty()
+            when {
+                e is java.util.concurrent.TimeoutException ->
+                    "The headset did not answer. Move it closer and try again."
+
+                message.contains("characteristic", ignoreCase = true) ->
+                    "This headset does not support that setting."
+
+                message.contains("GATT error 147") ->
+                    "This Bluetooth identity does not accept controls. " +
+                        "Turn the headphones off and on, then scan again."
+
+                message.contains("GATT error 133") ->
+                    "The connection was interrupted. Move closer and try again."
+
+                message.contains("GATT error 19") ->
+                    "The headset ended the connection. It may have been switched off " +
+                        "or connected to another device."
+
+                message.contains("GATT", ignoreCase = true) ->
+                    "The headset refused the request. Try reconnecting it."
+
+                else -> message.ifBlank { "Something went wrong." }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        scanJob?.cancel()
+        mediaTimeout?.cancel()
+        probeJob?.cancel()
+        runCatching { getApplication<Application>().unregisterReceiver(mediaReceiver) }
+        runCatching { getApplication<Application>().unregisterReceiver(aclReceiver) }
+        automation.detach()
+        session.close()
+        // The session lives in this view model; once it is gone the keep-alive would only be
+        // a stale notification, so tear it down with the session.
+        ConnectionKeepAliveService.stop(getApplication())
+        super.onCleared()
+    }
+}

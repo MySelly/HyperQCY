@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.android.bluetooth" />
+        <package android:name="com.milink.service" />
+        <package android:name="com.xiaomi.bluetooth" />
+        <package android:name="com.qcymall.googleearphonesetup" />
+        <package android:name="com.qcymall.earphonesetup" />
+    </queries>
+
+    <application>
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/xposed_description" />
+        <meta-data android:name="xposedminversion" android:value="101" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+    </application>
+</manifest>
