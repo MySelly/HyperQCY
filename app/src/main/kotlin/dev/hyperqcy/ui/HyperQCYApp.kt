@@ -14,10 +14,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -258,46 +260,21 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val isJieLi = transport == Transport.JIELI
 
     val reducedMotion = LocalReducedMotion.current
-    AnimatedContent(
-        targetState = current,
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val progress = backOffset.value
-                translationX = progress * size.width * 0.32f
-                val scale = 1f - progress * 0.06f
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - progress * 0.25f
-            },
-        transitionSpec = {
-            if (reducedMotion) {
-                fadeIn(tween(120)) togetherWith fadeOut(tween(90))
-            } else {
-                val forward = targetState.ordinal >= initialState.ordinal
-                val offset = if (forward) 1 else -1
-                val slide = slideInHorizontally { it * offset } togetherWith
-                    slideOutHorizontally { it * -offset }
-                if (appearance.pageTransition == PageTransition.SlideFade) {
-                    slideInHorizontally { it * offset } + fadeIn(tween(220)) togetherWith
-                        slideOutHorizontally { it * -offset } + fadeOut(tween(160))
-                } else {
-                    slide
-                }
-            }
-        },
-        label = "settings-page",
-    ) { destination ->
+    // Recompose only when the drag starts or ends; the progress itself stays in the
+    // graphicsLayer lambdas so the page does not recompose on every gesture frame.
+    val dragging by remember { derivedStateOf { backOffset.value > 0f } }
+    val renderDestination: @Composable (SettingsDestination) -> Unit = { destination ->
+        val pageIsRoot = destination == SettingsDestination.DEVICE
         SettingsPageScaffold(
             title = destination.title,
-            onBack = if (isRoot) viewModel::disconnect else ({ nav = nav.pop() }),
+            onBack = if (pageIsRoot) viewModel::disconnect else ({ nav = nav.pop() }),
             subtitle = when {
                 busy -> "Applying…"
                 destination == SettingsDestination.DEVICE -> deviceName
                 else -> ""
             },
             actions = {
-                if (isRoot) {
+                if (pageIsRoot) {
                     IconButton(onClick = viewModel::refresh, enabled = !busy) {
                         Icon(
                             imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
@@ -616,6 +593,56 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onRefreshReports = viewModel::refreshSavedProbeReports,
                 )
             }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        // Under the page being dragged back, draw the page it returns to.
+        if (dragging && nav.stack.size >= 2) {
+            val previous = nav.stack[nav.stack.size - 2]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = backOffset.value
+                        val scale = 0.92f + 0.08f * progress
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            ) {
+                renderDestination(previous)
+            }
+        }
+        AnimatedContent(
+            targetState = current,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val progress = backOffset.value
+                    translationX = progress * size.width * 0.32f
+                    val scale = 1f - progress * 0.06f
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - progress * 0.25f
+                },
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+                } else {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    val offset = if (forward) 1 else -1
+                    val slide = slideInHorizontally { it * offset } togetherWith
+                        slideOutHorizontally { it * -offset }
+                    if (appearance.pageTransition == PageTransition.SlideFade) {
+                        slideInHorizontally { it * offset } + fadeIn(tween(220)) togetherWith
+                            slideOutHorizontally { it * -offset } + fadeOut(tween(160))
+                    } else {
+                        slide
+                    }
+                }
+            },
+            label = "settings-page",
+        ) { destination ->
+            renderDestination(destination)
         }
     }
 }
