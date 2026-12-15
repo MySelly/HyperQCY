@@ -8,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zeroui.kit.components.HighRefreshRateEffect
+import com.zeroui.kit.glass.OverlayHost
 import dev.hyperqcy.designsystem.HyperQCYTheme
 import dev.hyperqcy.designsystem.i18n.LocalUiLanguage
 import dev.hyperqcy.ui.HyperQCYApp
@@ -18,11 +20,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val viewModel: MainViewModel = viewModel()
-            val style by viewModel.interfaceStyle.collectAsStateWithLifecycle()
+            val appearance by viewModel.appearance.collectAsStateWithLifecycle()
             val language by viewModel.uiLanguage.collectAsStateWithLifecycle()
-            HyperQCYTheme(style = style) {
+            HyperQCYTheme(settings = appearance) {
+                HighRefreshRateEffect(appearance.refreshRate)
                 CompositionLocalProvider(LocalUiLanguage provides language) {
-                    HyperQCYApp(viewModel)
+                    // Hosts dialogs and menus above the page so the HyperOS glass windows can
+                    // sample the page behind them.
+                    OverlayHost {
+                        HyperQCYApp(viewModel)
+                    }
                 }
             }
         }

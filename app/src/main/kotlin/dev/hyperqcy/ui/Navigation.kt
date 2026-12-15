@@ -31,6 +31,7 @@ enum class SettingsDestination(val title: String) {
     AIANC("AI noise cancellation"),
     DEVICE_INFO("Device info"),
     ABOUT("About"),
+    APPEARANCE("Appearance"),
     FIRMWARE("Firmware probe"),
 }
 

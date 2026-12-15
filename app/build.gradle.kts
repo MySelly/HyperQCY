@@ -26,14 +26,18 @@ val keystoreProperties = Properties().also { properties ->
 
 android {
     namespace = "dev.hyperqcy"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.hyperqcy"
         minSdk = 35
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.3.0"
     }
 
     buildFeatures {

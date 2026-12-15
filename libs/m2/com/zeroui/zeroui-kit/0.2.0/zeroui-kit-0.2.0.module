@@ -1,0 +1,265 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.zeroui",
+    "module": "zeroui-kit",
+    "version": "0.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.compose",
+          "module": "compose-bom",
+          "version": {
+            "requires": "2026.12.00"
+          },
+          "attributes": {
+            "org.gradle.category": "platform"
+          }
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui"
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui-graphics"
+        },
+        {
+          "group": "androidx.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-icons-symbol-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-nav-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose-android",
+          "version": {
+            "requires": "1.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "zeroui-kit-0.2.0.aar",
+          "url": "zeroui-kit-0.2.0.aar",
+          "size": 672936,
+          "sha512": "8c9bb8fa789d93409bce6f90afe741c896a53e8968aac59940e99521c20c2643eaedd21abfb1936e080401713185ed5c6e5baf38480f07345b18d83689922cc4",
+          "sha256": "031f57f036a7af8c136d1235b21b0a5fff5cbf154139e1beccb376ac3c69c0bf",
+          "sha1": "c08a4466ed19ecb36cffacd389da9f3d7dbb4fd2",
+          "md5": "081aeb38269480fe3d5a39bf6e2d8993"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-preference-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-blur-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-material-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-glass-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "com.materialkolor",
+          "module": "material-color-utilities",
+          "version": {
+            "requires": "6.1.0"
+          }
+        },
+        {
+          "group": "io.github.kyant0",
+          "module": "backdrop",
+          "version": {
+            "requires": "2.0.0"
+          }
+        },
+        {
+          "group": "io.github.kyant0",
+          "module": "shapes",
+          "version": {
+            "requires": "1.2.0"
+          }
+        },
+        {
+          "group": "androidx.core",
+          "module": "core-ktx",
+          "version": {
+            "requires": "1.19.0"
+          }
+        },
+        {
+          "group": "androidx.activity",
+          "module": "activity-compose",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "androidx.compose",
+          "module": "compose-bom",
+          "version": {
+            "requires": "2026.12.00"
+          },
+          "attributes": {
+            "org.gradle.category": "platform"
+          }
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui"
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui-graphics"
+        },
+        {
+          "group": "androidx.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-icons-symbol-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-nav-android",
+          "version": {
+            "requires": "0.9.5-rc05"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose-android",
+          "version": {
+            "requires": "1.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "zeroui-kit-0.2.0.aar",
+          "url": "zeroui-kit-0.2.0.aar",
+          "size": 672936,
+          "sha512": "8c9bb8fa789d93409bce6f90afe741c896a53e8968aac59940e99521c20c2643eaedd21abfb1936e080401713185ed5c6e5baf38480f07345b18d83689922cc4",
+          "sha256": "031f57f036a7af8c136d1235b21b0a5fff5cbf154139e1beccb376ac3c69c0bf",
+          "sha1": "c08a4466ed19ecb36cffacd389da9f3d7dbb4fd2",
+          "md5": "081aeb38269480fe3d5a39bf6e2d8993"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "zeroui-kit-0.2.0-sources.jar",
+          "url": "zeroui-kit-0.2.0-sources.jar",
+          "size": 84521,
+          "sha512": "96a48e51e721f0494c10e25ed330f7dc9a1a931fed46d1998e002ad894472ffa960c6f5dcb75a2b35684a04e0646e1486ba3b0dacb7f77ad47f460db26631bd7",
+          "sha256": "fd0c5ed00b7245edf645a5066b889f25d59d7a73460211199dee44a72a767339",
+          "sha1": "510ed2024214bea91611b714f74e6760e12cc0cd",
+          "md5": "198c8b27835f80894e7b57ea23ddf259"
+        }
+      ]
+    }
+  ]
+}

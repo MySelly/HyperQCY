@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import dev.hyperqcy.BuildConfig
-import dev.hyperqcy.designsystem.InterfaceStyle
 import dev.hyperqcy.designsystem.i18n.UiLanguage
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.AncScene
@@ -1342,22 +1341,17 @@ fun LazyListScope.SettingsDeviceInfoPage(
  * every device.
  */
 fun LazyListScope.SettingsAboutPage(
-    interfaceStyle: InterfaceStyle,
-    onInterfaceStyleChange: (InterfaceStyle) -> Unit,
     uiLanguage: UiLanguage,
     onUiLanguageChange: (UiLanguage) -> Unit,
+    onAppearance: () -> Unit,
 ) {
     SettingsGroup(key = "about-appearance", title = "Appearance") {
-        // The component family is a whole-app choice, so it lives where the user can
-        // always reach it — the About page, not a device-dependent settings tree.
-        OverlayDropdownPreference(
-            items = InterfaceStyleChoices.map { it.second },
-            selectedIndex = InterfaceStyleChoices.indexOfFirst { it.first == interfaceStyle }.coerceAtLeast(0),
-            title = "Interface style",
-            summary = interfaceStyle.label,
-            onSelectedIndexChange = { index ->
-                InterfaceStyleChoices.getOrNull(index)?.first?.let(onInterfaceStyleChange)
-            },
+        // Look and feel lives on its own page now; it is app-wide, not device-specific,
+        // so About keeps the entry point.
+        ArrowPreference(
+            title = "Appearance",
+            summary = "Theme, colour, layout and motion",
+            onClick = onAppearance,
         )
         OverlayDropdownPreference(
             items = LanguageChoices.map { it.second },
@@ -1448,12 +1442,6 @@ fun LazyListScope.SettingsAboutPage(
     }
 }
 
-/** Interface-style choices, in the order the dropdown shows them. */
-private val InterfaceStyleChoices = listOf(
-    InterfaceStyle.Miuix to "Miuix",
-    InterfaceStyle.Material to "Material 3",
-)
-
 /** Language choices, in the order the dropdown shows them. */
 private val LanguageChoices = listOf(
     UiLanguage.System to "System",
@@ -1461,10 +1449,7 @@ private val LanguageChoices = listOf(
     UiLanguage.Turkish to "Türkçe",
 )
 
-/** The visible label of a style/language choice. */
-private val InterfaceStyle.label: String
-    get() = InterfaceStyleChoices.firstOrNull { it.first == this }?.second ?: name
-
+/** The visible label of a language choice. */
 private val UiLanguage.label: String
     get() = LanguageChoices.firstOrNull { it.first == this }?.second ?: name
 

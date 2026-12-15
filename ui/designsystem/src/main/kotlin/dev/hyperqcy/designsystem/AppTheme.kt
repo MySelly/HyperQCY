@@ -1,10 +1,17 @@
 package dev.hyperqcy.designsystem
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import com.zeroui.kit.components.HighRefreshRate
+import com.zeroui.kit.navigation.PageTransition
 import com.zeroui.kit.theme.DarkMode
+import com.zeroui.kit.theme.DialogPosition
 import com.zeroui.kit.theme.GlassMode
+import com.zeroui.kit.theme.ListDensity
+import com.zeroui.kit.theme.MotionMode
 import com.zeroui.kit.theme.PaletteStyle
 import com.zeroui.kit.theme.ThemeSettings
+import com.zeroui.kit.theme.TopBarStyle
 import com.zeroui.kit.theme.UiStyle
 import com.zeroui.kit.theme.ZeroTheme
 
@@ -17,36 +24,79 @@ enum class InterfaceStyle {
     Material,
 }
 
-/** The HyperQCY accent blue, source of the generated palette. */
-private const val HYPER_ACCENT = 0xFF78A9FF
+/** The HyperQCY accent blue, the default seed for generated palettes. */
+const val HYPER_ACCENT: Long = 0xFF78A9FF
+
+/**
+ * Every appearance choice the app offers, as persisted in preferences.
+ *
+ * The defaults reproduce the look HyperQCY shipped with: Miuix components, dark, true-black
+ * background, no dynamic colour, no glass. Everything here is app-side only — none of it is
+ * sent to the headset.
+ */
+@Immutable
+data class AppearanceSettings(
+    val interfaceStyle: InterfaceStyle = InterfaceStyle.Miuix,
+    val darkMode: DarkMode = DarkMode.Dark,
+    /** Tint the palette from [keyColor] instead of the fixed theme. */
+    val dynamicColor: Boolean = false,
+    /** ARGB accent the generated palette is seeded from. */
+    val keyColor: Int = HYPER_ACCENT.toInt(),
+    val palette: PaletteStyle = PaletteStyle.Neutral,
+    val pureBlack: Boolean = true,
+    val glassMode: GlassMode = GlassMode.Off,
+    val glassIntensity: Int = 100,
+    /** Scale of dp and sp in percent. */
+    val uiScale: Int = 100,
+    val motion: MotionMode = MotionMode.System,
+    val listDensity: ListDensity = ListDensity.Standard,
+    val topBar: TopBarStyle = TopBarStyle.Large,
+    val topBarBlur: Boolean = false,
+    val smoothCorners: Boolean = true,
+    val elasticScroll: Boolean = true,
+    val haptics: Boolean = true,
+    val dialogPosition: DialogPosition = DialogPosition.Bottom,
+    val pageTransition: PageTransition = PageTransition.Slide,
+    /** Requested display refresh rate; see [HighRefreshRate]. */
+    val refreshRate: Int = HighRefreshRate.SYSTEM,
+)
 
 /**
  * Application theme.
  *
  * HyperQCY renders through the ZeroUI design system, which carries both component families:
- * the Miuix style keeps the fixed dark HyperOS look the app was built with (true-black
- * background, grouped grey cards, collapsible title bars), while the Material style swaps in
- * Material 3. Miuix deliberately runs on its own scheme — its blue accent and neutral
- * surfaces are part of the HyperOS look and must not be regenerated from a Monet key colour.
- * Only the Material style derives a palette from the app's accent. Both always run dark
- * because the app has no light appearance.
+ * the Miuix style keeps the HyperOS look the app was built with (grouped grey cards,
+ * collapsible title bars), while the Material style swaps in Material 3. Miuix keeps its own
+ * fixed scheme unless the user turns on dynamic colour; Material always derives a palette
+ * from the accent, since it has no fixed scheme of its own.
  */
 @Composable
 fun HyperQCYTheme(
-    style: InterfaceStyle = InterfaceStyle.Miuix,
+    settings: AppearanceSettings = AppearanceSettings(),
     content: @Composable () -> Unit,
 ) {
+    val material = settings.interfaceStyle == InterfaceStyle.Material
     ZeroTheme(
         settings = ThemeSettings(
-            style = if (style == InterfaceStyle.Material) UiStyle.Material else UiStyle.Miuix,
-            darkMode = DarkMode.Dark,
-            // Monet regeneration would tint every Miuix surface with the seed, which is not
-            // how HyperOS looks; Miuix keeps its own fixed scheme.
-            dynamicColor = style == InterfaceStyle.Material,
-            seedColor = HYPER_ACCENT.toInt(),
-            palette = PaletteStyle.Neutral,
-            pureBlack = true,
-            glassMode = GlassMode.Off,
+            style = if (material) UiStyle.Material else UiStyle.Miuix,
+            darkMode = settings.darkMode,
+            // Miuix keeps its own blue-and-grey scheme until dynamic colour is turned on;
+            // Material needs a generated palette and uses the accent as its seed.
+            dynamicColor = settings.dynamicColor || material,
+            seedColor = settings.keyColor,
+            palette = settings.palette,
+            pureBlack = settings.pureBlack,
+            motion = settings.motion,
+            uiScale = settings.uiScale,
+            glassMode = settings.glassMode,
+            glassIntensity = settings.glassIntensity,
+            listDensity = settings.listDensity,
+            topBar = settings.topBar,
+            topBarBlur = settings.topBarBlur,
+            smoothCorners = settings.smoothCorners,
+            elasticScroll = settings.elasticScroll,
+            haptics = settings.haptics,
+            dialogPosition = settings.dialogPosition,
         ),
         content = content,
     )

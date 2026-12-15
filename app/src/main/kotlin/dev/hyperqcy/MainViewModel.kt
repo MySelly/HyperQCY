@@ -18,7 +18,7 @@ import dev.hyperqcy.bluetooth.QcySession
 import dev.hyperqcy.bluetooth.Transport
 import dev.hyperqcy.bluetooth.UnsupportedHeadsetException
 import dev.hyperqcy.bluetooth.resolveHeadsetEndpoints
-import dev.hyperqcy.designsystem.InterfaceStyle
+import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.i18n.UiLanguage
 import dev.hyperqcy.diagnostics.AdvProbeEntry
 import dev.hyperqcy.diagnostics.ProbeDiff
@@ -87,10 +87,6 @@ private const val PROBE_PROVOKE_WAIT_MILLIS = 700L
  */
 private const val BUSY_SETTLE_MILLIS = 400L
 
-/** Local UI preferences (interface style and language), independent of the headset. */
-private const val APPEARANCE_PREFERENCES = "hyperqcy_appearance"
-private const val KEY_INTERFACE_STYLE = "interface_style"
-private const val KEY_UI_LANGUAGE = "ui_language"
 
 /** The headset connected last, remembered so the session can be re-opened after a restart. */
 private const val LAST_DEVICE_PREFERENCES = "hyperqcy_last_device"
@@ -225,7 +221,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val error: StateFlow<String?> = _error.asStateFlow()
 
     private val appearancePrefs = getApplication<Application>()
-        .getSharedPreferences(APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
+        .getSharedPreferences(AppearanceStore.PREFERENCES, Context.MODE_PRIVATE)
 
     private val lastDevicePrefs = getApplication<Application>()
         .getSharedPreferences(LAST_DEVICE_PREFERENCES, Context.MODE_PRIVATE)
@@ -236,27 +232,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** When [ensureConnection] last tried, so resume events do not repeat it immediately. */
     private var lastAutoConnectMillis: Long? = null
 
-    private val _interfaceStyle = MutableStateFlow(
-        InterfaceStyle.entries.firstOrNull {
-            it.name == appearancePrefs.getString(KEY_INTERFACE_STYLE, null)
-        } ?: InterfaceStyle.Miuix,
-    )
-    val interfaceStyle: StateFlow<InterfaceStyle> = _interfaceStyle.asStateFlow()
+    private val _appearance = MutableStateFlow(AppearanceStore.read(appearancePrefs))
+    val appearance: StateFlow<AppearanceSettings> = _appearance.asStateFlow()
 
-    /** Switches the component family; the choice survives the next launch. */
-    fun setInterfaceStyle(style: InterfaceStyle) {
-        appearancePrefs.edit().putString(KEY_INTERFACE_STYLE, style.name).apply()
-        _interfaceStyle.value = style
+    /** Applies and stores the whole appearance; the choice survives the next launch. */
+    fun setAppearance(settings: AppearanceSettings) {
+        AppearanceStore.write(appearancePrefs, settings)
+        _appearance.value = settings
     }
 
     private val _uiLanguage = MutableStateFlow(
-        UiLanguage.fromStored(appearancePrefs.getString(KEY_UI_LANGUAGE, null)),
+        UiLanguage.fromStored(appearancePrefs.getString(AppearanceStore.KEY_UI_LANGUAGE, null)),
     )
     val uiLanguage: StateFlow<UiLanguage> = _uiLanguage.asStateFlow()
 
     /** Switches the UI language; the choice survives the next launch. */
     fun setUiLanguage(language: UiLanguage) {
-        appearancePrefs.edit().putString(KEY_UI_LANGUAGE, language.name).apply()
+        appearancePrefs.edit().putString(AppearanceStore.KEY_UI_LANGUAGE, language.name).apply()
         _uiLanguage.value = language
     }
 

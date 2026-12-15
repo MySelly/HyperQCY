@@ -1,22 +1,36 @@
 package dev.hyperqcy.designsystem
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zeroui.kit.components.ArrowPreference as KitArrowPreference
+import com.zeroui.kit.components.BackButton as KitBackButton
+import com.zeroui.kit.glass.BlurredTopBar
+import com.zeroui.kit.glass.rememberTopBarBackdrop
+import com.zeroui.kit.glass.topBarBlurSource
+import com.zeroui.kit.glass.topBarColor
 import com.zeroui.kit.components.Button as KitButton
 import com.zeroui.kit.components.Card as KitCard
 import com.zeroui.kit.components.DropdownPreference as KitDropdownPreference
 import com.zeroui.kit.components.IconButton as KitIconButton
-import com.zeroui.kit.components.RadioPreference as KitRadioPreference
+import com.zeroui.kit.components.ListRow as KitListRow
 import com.zeroui.kit.components.Scaffold as KitScaffold
 import com.zeroui.kit.components.SectionTitle as KitSectionTitle
-import com.zeroui.kit.components.SliderPreference as KitSliderPreference
+import com.zeroui.kit.components.Slider as KitSlider
 import com.zeroui.kit.components.Switch as KitSwitch
 import com.zeroui.kit.components.SwitchPreference as KitSwitchPreference
 import com.zeroui.kit.components.Text as KitText
@@ -74,16 +88,37 @@ fun ArrowPreference(
     startAction: @Composable (() -> Unit)? = null,
     endActions: @Composable RowScope.() -> Unit = {},
 ) {
-    KitArrowPreference(
-        title = tr(title),
-        summary = summary?.let { tr(it) },
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        titleColor = titleColor,
-        startAction = startAction,
-        endActions = endActions,
-    )
+    if (titleColor == Color.Unspecified) {
+        KitArrowPreference(
+            title = tr(title),
+            summary = summary?.let { tr(it) },
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier,
+            startAction = startAction,
+            endActions = endActions,
+        )
+    } else {
+        // The kit row colours its own title; a tinted title uses the custom-content row.
+        KitListRow(
+            modifier = modifier,
+            startAction = startAction,
+            endActions = endActions,
+            onClick = onClick,
+            enabled = enabled,
+        ) {
+            Column {
+                KitText(text = tr(title), color = titleColor, style = ZeroTheme.typography.body)
+                summary?.let {
+                    KitText(
+                        text = tr(it),
+                        color = ZeroTheme.colors.contentMuted,
+                        style = ZeroTheme.typography.caption,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** Row that toggles a switch. */
@@ -118,15 +153,30 @@ fun SliderPreference(
     onValueChangeFinished: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
-    KitSliderPreference(
-        value = value,
-        onValueChange = onValueChange,
+    KitArrowPreference(
         title = tr(title),
         summary = summary?.let { tr(it) },
-        valueText = valueText?.let { tr(it) },
-        valueRange = valueRange,
         enabled = enabled,
-        onValueChangeFinished = onValueChangeFinished,
+        onClick = null,
+        endActions = {
+            if (valueText != null) {
+                KitText(
+                    text = tr(valueText),
+                    color = ZeroTheme.colors.contentMuted,
+                    style = ZeroTheme.typography.caption,
+                )
+            }
+        },
+        bottomAction = {
+            KitSlider(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                valueRange = valueRange,
+                onValueChangeFinished = onValueChangeFinished,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
     )
 }
 
@@ -139,12 +189,29 @@ fun RadioButtonPreference(
     summary: String? = null,
     enabled: Boolean = true,
 ) {
-    KitRadioPreference(
+    val accent = ZeroTheme.colors.accent
+    val onAccent = ZeroTheme.colors.onAccent
+    val outline = ZeroTheme.colors.outline
+    KitListRow(
         title = tr(title),
-        selected = selected,
-        onClick = onClick,
         summary = summary?.let { tr(it) },
+        onClick = onClick,
         enabled = enabled,
+        endActions = {
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val stroke = 2.dp.toPx()
+                if (selected) {
+                    drawCircle(color = accent, radius = size.minDimension / 2 - stroke / 2)
+                    drawCircle(color = onAccent, radius = size.minDimension / 4)
+                } else {
+                    drawCircle(
+                        color = outline,
+                        radius = size.minDimension / 2 - stroke / 2,
+                        style = Stroke(stroke),
+                    )
+                }
+            }
+        },
     )
 }
 
@@ -195,6 +262,52 @@ fun Card(
 @Composable
 fun Scaffold(topBar: @Composable () -> Unit, content: @Composable (PaddingValues) -> Unit) {
     KitScaffold(topBar = topBar, content = content)
+}
+
+/**
+ * Standard settings page: collapsing title bar with subtitle, glass/blur aware top bar,
+ * back button, and content inset by the bar.
+ *
+ * Uses the kit's backdrop plumbing so the "Title bar blur" and HyperOS glass settings take
+ * effect here exactly as they do in the ZeroUI template.
+ */
+@Composable
+fun PageScaffold(
+    title: String,
+    subtitle: String = "",
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomInset: Dp = 24.dp,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val scrollBehavior = rememberKitTopBarScroll()
+    val backdrop = rememberTopBarBackdrop()
+    KitScaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            BlurredTopBar(backdrop, scrollBehavior) {
+                KitTopAppBar(
+                    title = tr(title),
+                    largeTitle = tr(title),
+                    subtitle = tr(subtitle),
+                    color = topBarColor(backdrop),
+                    navigationIcon = { if (onBack != null) KitBackButton(onBack) },
+                    actions = actions,
+                    scrollBehavior = scrollBehavior,
+                    backdrop = backdrop,
+                )
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().topBarBlurSource(backdrop)) {
+            content(
+                PaddingValues(
+                    top = padding.calculateTopPadding(),
+                    bottom = padding.calculateBottomPadding() + bottomInset,
+                ),
+            )
+        }
+    }
 }
 
 /** Collapsing page title bar. */

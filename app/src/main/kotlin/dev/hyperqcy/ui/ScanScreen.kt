@@ -1,24 +1,26 @@
 package dev.hyperqcy.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.hyperqcy.R
 import dev.hyperqcy.bluetooth.DiscoveredDevice
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.Card
-import dev.hyperqcy.designsystem.MiuixScrollBehavior
-import dev.hyperqcy.designsystem.Scaffold
+import dev.hyperqcy.designsystem.PageScaffold
 import dev.hyperqcy.designsystem.SmallTitle
 import dev.hyperqcy.designsystem.SwitchPreference
-import dev.hyperqcy.designsystem.TopAppBar
+import dev.hyperqcy.designsystem.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 
 /**
  * The paired-device picker, laid out like the MIUI Bluetooth device list:
@@ -38,32 +40,35 @@ fun ScanScreen(
     onToggleScan: () -> Unit,
     onConnect: (DiscoveredDevice) -> Unit,
     onDismissError: () -> Unit,
+    onOpenAppearance: () -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
     val bonded = devices.filter { it.isBonded }
     val nearby = devices.filterNot { it.isBonded }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = "Bluetooth",
-                largeTitle = "Bluetooth",
-                subtitle = when {
-                    scanning -> "Searching for devices…"
-                    reconnecting -> "Reconnecting to the last headset…"
-                    else -> "${devices.size} devices"
-                },
-                scrollBehavior = scrollBehavior,
-            )
+    PageScaffold(
+        title = "Bluetooth",
+        subtitle = when {
+            scanning -> "Searching for devices…"
+            reconnecting -> "Reconnecting to the last headset…"
+            else -> "${devices.size} devices"
         },
+        actions = {
+            IconButton(onClick = onOpenAppearance) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Settings.toImageVector(),
+                    contentDescription = "Appearance",
+                )
+            }
+        },
+        bottomInset = 24.dp,
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
                 top = innerPadding.calculateTopPadding(),
-                bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                bottom = innerPadding.calculateBottomPadding(),
             ),
         ) {
             if (!permissionsGranted) {

@@ -63,9 +63,12 @@ core/bluetooth      scanning, GATT connection and a high-level device session
 
 Screens use a small design-system facade (`ui/designsystem`) rather than a component family
 directly. The facade forwards to the [ZeroUI](https://github.com/yukonga/ZeroUI) kit, which
-renders either Miuix (HyperOS-style) or Material 3; **About → Interface style** switches between
-them at runtime and the choice is remembered. Both families are published from the same kit, so
-screens stay free of either component API.
+renders either Miuix (HyperOS-style) or Material 3; **Appearance** switches between them at
+runtime. That page also carries the rest of the look: system/light/dark, true black, accent
+colour and palette, glass material, interface scale, list density, title bar, corner shape,
+elastic scroll, dialog placement, motion, haptics and the display refresh rate. Every choice is
+remembered, and **Share appearance** copies them as a code another install can paste back. Both
+component families are published from the same kit, so screens stay free of either component API.
 
 UI strings are keyed by their English source text and translated at the facade, so an
 untranslated literal simply falls back to English. **About → Language** offers System, English
@@ -143,10 +146,10 @@ disconnect** (5/10/30/60 minutes or off).
 
 ## Building
 
-Requirements: JDK 21 and an Android SDK with API 37 installed.
+Requirements: JDK 21 and an Android SDK with API 37.2 installed.
 
 Dependencies resolve without any local publishing step: Miuix comes from Maven Central
-(`top.yukonga.miuix.kmp`, 0.9.4) and the ZeroUI kit, which is not published, is vendored under
+(`top.yukonga.miuix.kmp`, 0.9.5-rc05) and the ZeroUI kit, which is not published, is vendored under
 `libs/m2` as a small Maven repository that `settings.gradle.kts` reads. CI builds the same way.
 
 Build the HyperQCY APK:
@@ -272,9 +275,10 @@ Touch shows the standard gesture ids so a button can still be assigned — each 
 reported" until the headset answers. Every write triggers a re-read, so the page fills in as soon
 as the device replies.
 
-The pairing screen lists bonded and nearby headsets with no search field. **About** is the app's own page —
-appearance (interface style and language), version, licence, credits and the disclaimer — while
-**Device info** lists the connected headset's name, address, per-ear firmware and transport.
+The pairing screen lists bonded and nearby headsets with no search field; its gear opens
+**Appearance**, which is also reachable from the home screen and About. **About** keeps the app's
+language, version, licence, credits and the disclaimer, while **Device info** lists the connected
+headset's name, address, per-ear firmware and transport.
 
 ## Credits
 

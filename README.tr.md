@@ -64,9 +64,12 @@ core/bluetooth      tarama, GATT bağlantısı ve üst düzey cihaz oturumu
 
 Ekranlar bir bileşen ailesine doğrudan bağlanmak yerine küçük bir tasarım sistemi cephesi
 (`ui/designsystem`) kullanır. Cephe [ZeroUI](https://github.com/yukonga/ZeroUI) kitine yönlendirir;
-kit ya Miuix (HyperOS tarzı) ya da Material 3 çizer; **Hakkında → Arayüz stili** çalışma anında
-ikisi arasında geçiş yapar ve seçim hatırlanır. İki aile de aynı kittan yayımlandığı için ekranlar
-iki bileşen API'sinden de bağımsız kalır.
+kit ya Miuix (HyperOS tarzı) ya da Material 3 çizer; **Görünüm** çalışma anında ikisi arasında
+geçiş yapar. Aynı sayfa görünümün geri kalanını da taşır: sistem/açık/koyu, saf siyah, vurgu rengi
+ve palet, cam malzeme, arayüz ölçeği, liste yoğunluğu, başlık çubuğu, köşe biçimi, esnek kaydırma,
+iletişim kutusu konumu, hareket, dokunsal geri bildirim ve ekran yenileme hızı. Her seçim hatırlanır
+ve **Görünümü paylaş** bunları başka bir kurulumun yapıştırabileceği bir kod olarak kopyalar. İki
+aile de aynı kittan yayımlandığı için ekranlar iki bileşen API'sinden de bağımsız kalır.
 
 Arayüz metinleri İngilizce kaynak metinleriyle anahtarlanır ve cephede çevrilir; çevrilmemiş bir
 metin basitçe İngilizceye döner. **Hakkında → Dil** Sistem, English ve Türkçe seçeneklerini sunar.
@@ -143,10 +146,10 @@ ayarları 1–6 ile Uzamsal Ses (10), Yumuşak Dalış (15), Orijinal Ses Geliş
 Komut 31, **Bağlantı kesildikten sonra kapanma** olarak sunulur (5/10/30/60 dakika veya kapalı).
 ## Derleme
 
-Gereksinimler: JDK 21 ve API 37 kurulu bir Android SDK.
+Gereksinimler: JDK 21 ve API 37.2 kurulu bir Android SDK.
 
 Bağımlılıklar yerel bir yayımlama adımı gerektirmeden çözülür: Miuix Maven Central'dan
-(`top.yukonga.miuix.kmp`, 0.9.4) gelir; yayımlanmamış olan ZeroUI kiti ise `settings.gradle.kts`
+(`top.yukonga.miuix.kmp`, 0.9.5-rc05) gelir; yayımlanmamış olan ZeroUI kiti ise `settings.gradle.kts`
 tarafından okunan küçük bir Maven deposu olarak `libs/m2` altında barındırılır. CI de aynı
 şekilde derler.
 
@@ -276,9 +279,9 @@ Dokunma ise standart hareket kimliklerini gösterir; böylece bir düğme yine d
 kulaklık yanıt verene kadar "bildirilmedi" olarak işaretlenir. Her yazma bir yeniden okumayı
 tetikler, yani cihaz yanıt verir vermez sayfa dolar.
 
-Eşleştirme ekranı, arama alanı olmadan eşleşmiş ve yakındaki kulaklıkları listeler. **Hakkında**
-uygulamanın kendi sayfasıdır — görünüm (arayüz stili ve dil), sürüm, lisans, katkıda bulunanlar ve
-yasal uyarı — **Cihaz bilgileri** ise bağlı
+Eşleştirme ekranı, arama alanı olmadan eşleşmiş ve yakındaki kulaklıkları listeler; dişli simgesi
+**Görünüm** sayfasını açar (ana ekran ve Hakkında'dan da erişilir). **Hakkında** uygulamanın dili,
+sürümü, lisansı, katkıda bulunanları ve yasal uyarısıyla ilgilenir; **Cihaz bilgileri** ise bağlı
 kulaklığın adını, adresini, kulak başına yazılımını ve taşıyıcısını listeler.
 
 ## Katkıda bulunanlar

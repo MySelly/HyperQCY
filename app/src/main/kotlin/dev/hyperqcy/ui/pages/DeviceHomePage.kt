@@ -110,6 +110,14 @@ fun LazyListScope.deviceHomeContent(
         )
     }
 
+    SettingsGroup(key = "home-app", title = "This app") {
+        ArrowPreference(
+            title = "Appearance",
+            summary = "Theme, colour, layout and motion",
+            onClick = { onOpen(SettingsDestination.APPEARANCE) },
+        )
+    }
+
     SettingsGroup(key = "home-device", title = "Device") {
         ArrowPreference(
             title = "Device info",

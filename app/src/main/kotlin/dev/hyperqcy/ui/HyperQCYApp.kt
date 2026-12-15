@@ -1,20 +1,33 @@
 package dev.hyperqcy.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import dev.hyperqcy.MainViewModel
 import dev.hyperqcy.automation.automationSummary as automationHomeSummary
 import dev.hyperqcy.bluetooth.BleScanner
@@ -40,6 +53,7 @@ import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
 import dev.hyperqcy.ui.pages.SettingsAboutPage
+import dev.hyperqcy.ui.pages.SettingsAppearancePage
 import dev.hyperqcy.ui.pages.SettingsAiAncPage
 import dev.hyperqcy.ui.pages.SettingsAdvancedPage
 import dev.hyperqcy.ui.pages.SettingsAlarmsPage
@@ -62,11 +76,14 @@ import dev.hyperqcy.ui.pages.SettingsTouchPage
 import dev.hyperqcy.ui.pages.SettingsTouchCheckPage
 import dev.hyperqcy.ui.pages.SettingsWearPage
 import dev.hyperqcy.ui.pages.deviceHomeContent
+import com.zeroui.kit.motion.LocalReducedMotion
+import com.zeroui.kit.navigation.PageTransition
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 
 /**
  * MIUI/HyperOS Settings host.
@@ -86,7 +103,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val reconnecting by viewModel.reconnecting.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
-    val interfaceStyle by viewModel.interfaceStyle.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
 
     // Headsets answer battery polls instead of pushing every change, so the level is re-read
@@ -170,18 +187,30 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val deviceName = reportedName ?: activeDevice?.displayName ?: "QCY headset"
 
     if (connected == null) {
-        ScanScreen(
-            devices = devices,
-            scanning = scanning,
-            reconnecting = reconnecting,
-            busy = busy,
-            error = error,
-            permissionsGranted = permissions.granted,
-            onRequestPermissions = permissions.request,
-            onToggleScan = viewModel::toggleScan,
-            onConnect = viewModel::connect,
-            onDismissError = viewModel::clearError,
-        )
+        var showAppearance by remember { mutableStateOf(false) }
+        BackHandler(enabled = showAppearance) { showAppearance = false }
+        if (showAppearance) {
+            SettingsPageScaffold(
+                title = SettingsDestination.APPEARANCE.title,
+                onBack = { showAppearance = false },
+            ) {
+                SettingsAppearancePage(settings = appearance, onChange = viewModel::setAppearance)
+            }
+        } else {
+            ScanScreen(
+                devices = devices,
+                scanning = scanning,
+                reconnecting = reconnecting,
+                busy = busy,
+                error = error,
+                permissionsGranted = permissions.granted,
+                onRequestPermissions = permissions.request,
+                onToggleScan = viewModel::toggleScan,
+                onConnect = viewModel::connect,
+                onDismissError = viewModel::clearError,
+                onOpenAppearance = { showAppearance = true },
+            )
+        }
         return
     }
 
@@ -194,10 +223,24 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
 
     val current = nav.current ?: SettingsDestination.DEVICE
     val isRoot = current == SettingsDestination.DEVICE
-    // Compose navigation here is a plain state stack, so the system back gesture has to be
-    // wired explicitly; otherwise it leaves the app even when the user is two pages deep.
-    // At the device home page the platform default (leave the app) is what we want.
-    BackHandler(enabled = !isRoot) { nav = nav.pop() }
+    // The page follows the system back gesture while the finger is still down, then pops
+    // when the gesture commits. At the device home page the platform default (leave the
+    // app) is what we want.
+    val backOffset = remember { Animatable(0f) }
+    PredictiveBackHandler(enabled = !isRoot) { progress ->
+        try {
+            progress.collect { event -> backOffset.snapTo(event.progress.coerceIn(0f, 1f)) }
+            withContext(NonCancellable) {
+                nav = nav.pop()
+                backOffset.animateTo(0f, tween(180))
+            }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                backOffset.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+            }
+            throw cancelled
+        }
+    }
     val useButtonIds = remember(deviceName) {
         BleScanner.baseKeyOf(deviceName) in setOf("h3", "h3anc", "h3s")
     }
@@ -205,13 +248,34 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     // reachable anyway, because the vendor app writes those features without a read.
     val isJieLi = transport == Transport.JIELI
 
+    val reducedMotion = LocalReducedMotion.current
     AnimatedContent(
         targetState = current,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val progress = backOffset.value
+                translationX = progress * size.width * 0.32f
+                val scale = 1f - progress * 0.06f
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - progress * 0.25f
+            },
         transitionSpec = {
-            val forward = targetState.ordinal >= initialState.ordinal
-            val offset = if (forward) 1 else -1
-            slideInHorizontally { it * offset } togetherWith
-                slideOutHorizontally { it * -offset }
+            if (reducedMotion) {
+                fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+            } else {
+                val forward = targetState.ordinal >= initialState.ordinal
+                val offset = if (forward) 1 else -1
+                val slide = slideInHorizontally { it * offset } togetherWith
+                    slideOutHorizontally { it * -offset }
+                if (appearance.pageTransition == PageTransition.SlideFade) {
+                    slideInHorizontally { it * offset } + fadeIn(tween(220)) togetherWith
+                        slideOutHorizontally { it * -offset } + fadeOut(tween(160))
+                } else {
+                    slide
+                }
+            }
         },
         label = "settings-page",
     ) { destination ->
@@ -227,7 +291,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 if (isRoot) {
                     IconButton(onClick = viewModel::refresh, enabled = !busy) {
                         Icon(
-                            imageVector = MiuixIcons.Refresh,
+                            imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                             contentDescription = "Refresh",
                         )
                     }
@@ -521,10 +585,14 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 )
 
                 SettingsDestination.ABOUT -> SettingsAboutPage(
-                    interfaceStyle = interfaceStyle,
-                    onInterfaceStyleChange = viewModel::setInterfaceStyle,
                     uiLanguage = uiLanguage,
                     onUiLanguageChange = viewModel::setUiLanguage,
+                    onAppearance = { nav = nav.push(SettingsDestination.APPEARANCE) },
+                )
+
+                SettingsDestination.APPEARANCE -> SettingsAppearancePage(
+                    settings = appearance,
+                    onChange = viewModel::setAppearance,
                 )
 
                 SettingsDestination.FIRMWARE -> SettingsFirmwareProbePage(
