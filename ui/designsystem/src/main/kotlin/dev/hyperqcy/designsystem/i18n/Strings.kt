@@ -615,6 +615,11 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Remove saved profile" to "Kaydedilmiş profili kaldır",
     "A saved profile is applied again automatically after every reconnect; removing it also stops that" to "Kaydedilmiş profil her yeniden bağlanmada otomatik olarak tekrar uygulanır; kaldırmak bunu da durdurur",
 
+    "Preview" to "Önizleme",
+    "Demo mode" to "Demo modu",
+    "Explore the interface with sample data, no headset needed" to "Arayüzü örnek verilerle keşfedin, kulaklık gerekmez",
+    "Demo · sample data" to "Demo · örnek veri",
+
     // --- appearance ---
     "Theme" to "Tema",
     "Appearance mode" to "Görünüm modu",

@@ -41,6 +41,7 @@ fun ScanScreen(
     onConnect: (DiscoveredDevice) -> Unit,
     onDismissError: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenDemo: () -> Unit,
 ) {
     val bonded = devices.filter { it.isBonded }
     val nearby = devices.filterNot { it.isBonded }
@@ -83,6 +84,19 @@ fun ScanScreen(
                             onClick = onRequestPermissions,
                         )
                     }
+                }
+            }
+
+            item(key = "demo-title") {
+                SmallTitle(text = "Preview")
+            }
+            item(key = "demo-card") {
+                Card(insideMargin = PaddingValues(0.dp)) {
+                    ArrowPreference(
+                        title = "Demo mode",
+                        summary = "Explore the interface with sample data, no headset needed",
+                        onClick = onOpenDemo,
+                    )
                 }
             }
 

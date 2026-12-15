@@ -53,6 +53,7 @@ import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
 import dev.hyperqcy.ui.pages.SettingsAboutPage
+import dev.hyperqcy.ui.pages.DemoModeScreen
 import dev.hyperqcy.ui.pages.SettingsAppearancePage
 import dev.hyperqcy.ui.pages.SettingsAiAncPage
 import dev.hyperqcy.ui.pages.SettingsAdvancedPage
@@ -188,16 +189,23 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
 
     if (connected == null) {
         var showAppearance by remember { mutableStateOf(false) }
-        BackHandler(enabled = showAppearance) { showAppearance = false }
-        if (showAppearance) {
-            SettingsPageScaffold(
+        var showDemo by remember { mutableStateOf(false) }
+        BackHandler(enabled = showAppearance && !showDemo) { showAppearance = false }
+        when {
+            showDemo -> DemoModeScreen(
+                appearance = appearance,
+                onAppearanceChange = viewModel::setAppearance,
+                uiLanguage = uiLanguage,
+                onUiLanguageChange = viewModel::setUiLanguage,
+                onExit = { showDemo = false },
+            )
+            showAppearance -> SettingsPageScaffold(
                 title = SettingsDestination.APPEARANCE.title,
                 onBack = { showAppearance = false },
             ) {
                 SettingsAppearancePage(settings = appearance, onChange = viewModel::setAppearance)
             }
-        } else {
-            ScanScreen(
+            else -> ScanScreen(
                 devices = devices,
                 scanning = scanning,
                 reconnecting = reconnecting,
@@ -209,6 +217,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 onConnect = viewModel::connect,
                 onDismissError = viewModel::clearError,
                 onOpenAppearance = { showAppearance = true },
+                onOpenDemo = { showDemo = true },
             )
         }
         return
