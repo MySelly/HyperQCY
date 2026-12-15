@@ -621,6 +621,16 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Explore the interface with sample data, no headset needed" to "Arayüzü örnek verilerle keşfedin, kulaklık gerekmez",
     "Demo · sample data" to "Demo · örnek veri",
 
+    "Turn on" to "Aç",
+    "LDAC and Multipoint" to "LDAC ve Multipoint",
+    "They cannot be on at the same time. Turning on Multipoint turns LDAC off, and turning on LDAC turns Multipoint off." to "Aynı anda açık olamazlar. Multipoint'i açmak LDAC'ı kapatır, LDAC'ı açmak Multipoint'i kapatır.",
+    "While two devices are connected, LDAC is turned off and the headset uses a standard codec." to "İki cihaz bağlıyken LDAC kapatılır ve kulaklık standart bir kodek kullanır.",
+    "Turning on LDAC turns off Multipoint, so only one device stays connected at a time." to "LDAC'ı açmak Multipoint'i kapatır, böylece aynı anda yalnızca bir cihaz bağlı kalır.",
+    "Space audio and LDAC" to "Uzamsal ses ve LDAC",
+    "They cannot be on at the same time. Turning on Space audio restarts the headset and turns LDAC off." to "Aynı anda açık olamazlar. Uzamsal sesi açmak kulaklığı yeniden başlatır ve LDAC'ı kapatır.",
+    "Space audio cannot be used with LDAC. Turning it on restarts the headset and turns LDAC off." to "Uzamsal ses LDAC ile kullanılamaz. Açmak kulaklığı yeniden başlatır ve LDAC'ı kapatır.",
+    "They cannot be on at the same time. Selecting Spatial Sound restarts the headset and turns LDAC off." to "Aynı anda açık olamazlar. Uzamsal Sesi seçmek kulaklığı yeniden başlatır ve LDAC'ı kapatır.",
+    "Selecting Spatial Sound restarts the headset and turns LDAC off." to "Uzamsal Sesi seçmek kulaklığı yeniden başlatır ve LDAC'ı kapatır.",
     // --- appearance ---
     "Theme" to "Tema",
     "Appearance mode" to "Görünüm modu",

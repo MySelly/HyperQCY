@@ -170,6 +170,60 @@ fun ConfirmPreferenceRow(
     }
 }
 
+/**
+ * Switch row that warns before turning a setting on when it conflicts with another
+ * feature (for example Multipoint turning LDAC off).
+ */
+@Composable
+private fun WarningSwitchPreference(
+    title: String,
+    summary: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    warning: String? = null,
+) {
+    var showWarning by remember { mutableStateOf(false) }
+    SwitchPreference(
+        title = title,
+        summary = summary,
+        checked = checked,
+        onCheckedChange = { next ->
+            if (next && warning != null) showWarning = true else onCheckedChange(next)
+        },
+    )
+    if (showWarning) {
+        OverlayDialog(
+            show = true,
+            title = title,
+            summary = warning,
+            onDismissRequest = { showWarning = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        showWarning = false
+                        onCheckedChange(true)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Turn on", style = MiuixTheme.textStyles.button)
+                }
+                Button(
+                    onClick = { showWarning = false },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
+                }
+            }
+        }
+    }
+}
+
 /** Pair-name editor: an arrow row that opens a text dialog. */
 @Composable
 fun PairNameEditorRow(
@@ -390,6 +444,7 @@ fun LazyListScope.SettingsSoundPage(
         val selectedIndex = remember(active.index, presets) {
             presets.indexOf(EqPreset.fromIndex(deviceName, active.index).name).coerceAtLeast(0)
         }
+        var pendingSpatial by remember { mutableStateOf(false) }
         OverlayDropdownPreference(
             items = presets,
             selectedIndex = selectedIndex,
@@ -399,9 +454,45 @@ fun LazyListScope.SettingsSoundPage(
                 val name = presets.getOrNull(index) ?: return@OverlayDropdownPreference
                 val preset = modelPresets.firstOrNull { it.name == name }
                     ?: EqPreset.fromIndex(deviceName, active.index)
-                onPreset(active, preset.index)
+                if (name == "Spatial Sound" && preset.index != (active.index and 0xFF)) {
+                    pendingSpatial = true
+                } else {
+                    onPreset(active, preset.index)
+                }
             },
         )
+        if (pendingSpatial) {
+            OverlayDialog(
+                show = true,
+                title = "Spatial Sound",
+                summary = "Selecting Spatial Sound restarts the headset and turns LDAC off.",
+                onDismissRequest = { pendingSpatial = false },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            pendingSpatial = false
+                            modelPresets.firstOrNull { it.name == "Spatial Sound" }
+                                ?.let { onPreset(active, it.index) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = "Apply", style = MiuixTheme.textStyles.button)
+                    }
+                    Button(
+                        onClick = { pendingSpatial = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = "Cancel", style = MiuixTheme.textStyles.button)
+                    }
+                }
+            }
+        }
         CommitSliderPreference(
             title = "Master gain",
             value = active.masterGainCentiDb / 100f,
@@ -409,6 +500,18 @@ fun LazyListScope.SettingsSoundPage(
             valueRange = -12.7f..12.7f,
             valueText = { "%.1f dB".format(it) },
         )
+    }
+
+    if (EqPreset.presetsFor(deviceName).any { it.name == "Spatial Sound" }) {
+        SettingsGroup(key = "sound-spatial-warning") {
+            ArrowPreference(
+                title = "Spatial Sound and LDAC",
+                summary = "They cannot be on at the same time. Selecting Spatial Sound " +
+                    "restarts the headset and turns LDAC off.",
+                onClick = null,
+                enabled = false,
+            )
+        }
     }
 
     // A preset's shape lives on the headset, and the readback only carries the index, so the
@@ -991,19 +1094,25 @@ fun LazyListScope.SettingsQualityPage(
     if (ldac != null || multipoint != null || windDetection != null) {
         SettingsGroup(key = "quality-codec", title = "Codec & noise") {
             if (ldac != null) {
-                SwitchPreference(
+                WarningSwitchPreference(
                     title = "LDAC",
                     summary = "High-resolution wireless audio",
                     checked = ldac,
                     onCheckedChange = onLdac,
+                    warning = if (multipoint == true) {
+                        "Turning on LDAC turns off Multipoint, so only one device stays connected at a time."
+                    } else {
+                        null
+                    },
                 )
             }
             if (multipoint != null) {
-                SwitchPreference(
+                WarningSwitchPreference(
                     title = "Multipoint",
                     summary = "Connect to two devices at once",
                     checked = multipoint,
                     onCheckedChange = onMultipoint,
+                    warning = "While two devices are connected, LDAC is turned off and the headset uses a standard codec.",
                 )
             }
             if (windDetection != null) {
@@ -1011,6 +1120,15 @@ fun LazyListScope.SettingsQualityPage(
                     title = "Wind noise reduction",
                     checked = windDetection,
                     onCheckedChange = onWind,
+                )
+            }
+            if (ldac != null && multipoint != null) {
+                ArrowPreference(
+                    title = "LDAC and Multipoint",
+                    summary = "They cannot be on at the same time. Turning on Multipoint " +
+                        "turns LDAC off, and turning on LDAC turns Multipoint off.",
+                    onClick = null,
+                    enabled = false,
                 )
             }
         }
@@ -1036,10 +1154,11 @@ fun LazyListScope.SettingsQualityPage(
                 )
             }
             if (spaceAudio != null) {
-                SwitchPreference(
+                WarningSwitchPreference(
                     title = "Space audio",
                     checked = spaceAudio,
                     onCheckedChange = onSpaceAudio,
+                    warning = "Space audio cannot be used with LDAC. Turning it on restarts the headset and turns LDAC off.",
                 )
                 if (spaceAudioMode != null) {
                     val values = deviceModeValues(spaceAudioMode)
@@ -1060,6 +1179,15 @@ fun LazyListScope.SettingsQualityPage(
                     summary = "Silence interruptions while you work",
                     checked = focusMode != 0,
                     onCheckedChange = { onFocusMode(if (it) 1 else 0) },
+                )
+            }
+            if (spaceAudio != null && ldac != null) {
+                ArrowPreference(
+                    title = "Space audio and LDAC",
+                    summary = "They cannot be on at the same time. Turning on Space audio " +
+                        "restarts the headset and turns LDAC off.",
+                    onClick = null,
+                    enabled = false,
                 )
             }
         }
