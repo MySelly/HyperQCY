@@ -53,12 +53,18 @@ fun advTypeLabel(type: Int): String = when (type) {
     1 -> "Device name"
     2 -> "Button / touch map"
     11 -> "Noise mode"
+    12 -> "Balance"
     else -> "Attribute $type"
 }
 
-/** Types swept by a thorough probe. The mask is a 32-bit field, so 0..31 is the whole space. */
+/**
+ * Types swept by a thorough probe. The mask is a 32-bit field, so 0..31 is the whole space.
+ *
+ * A default sweep also asks for balance (12): the H3S answers custom command 22 with
+ * nothing and keeps the value in ADV info type 12 instead.
+ */
 fun advProbeTypes(thorough: Boolean): List<Int> =
-    if (thorough) (0..31).toList() else listOf(0, 1, 2, 11)
+    if (thorough) (0..31).toList() else listOf(0, 1, 2, 11, 12)
 
 fun advProbeEntry(probe: dev.hyperqcy.bluetooth.AdvProbe): AdvProbeEntry = AdvProbeEntry(
     type = probe.type,

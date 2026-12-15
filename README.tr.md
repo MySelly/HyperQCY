@@ -49,9 +49,9 @@ olmadığından ham cihaz değerleriyle sunulur.
 Topluluk: Geliştiricinin Telegram hesabı <https://t.me/mysellysenpai> ve yardım sohbeti
 <https://t.me/mysellyschat>. İkisi de **Hakkında → Topluluk** bölümünden bağlantılıdır.
 
-Hedef cihazlar: **QCY T13 ANC** ve **QCY H3 ANC**. T13 ANC, JieLi RCSP (servis `A002`)
-üzerinden sürülür; aynı A001 GATT servisini açığa çıkaran diğer QCY modelleri de büyük olasılıkla
-çalışır.
+Hedef cihazlar: **QCY T13 ANC**, **QCY H3 ANC** ve **QCY H3S**. T13 ANC ve H3S, JieLi RCSP
+(servis `A002`) üzerinden sürülür; aynı A001 GATT servisini açığa çıkaran diğer QCY modelleri de
+büyük olasılıkla çalışır.
 
 ## Tasarım
 
@@ -133,6 +133,14 @@ tepkiye karşı Gauss–Seidel geçişleri) ve böylece panelin her bandı düze
 sunduğu işlevleri listeler (H3: kimlikler 0–7; T13 ANC: kimlikler 0–7 ve `0A`, "ANC modu" olarak
 gösterilir).
 
+H3S paneli (2026-12-15'te yakalandı) bu model işleyişini genişletti: ANC sahneleri
+Uyarlanabilir/Açık hava/İşe gidip gelme/Kapalı havada/Rüzgar önleyici olup `Kapalı havada` ve
+`Açık hava`, H3'ün `Gürültülü` ve `Kapalı havada` için kullandığı kimliklerdedir; parametrik ön
+ayarları 1–6 ile Uzamsal Ses (10), Yumuşak Dalış (15), Orijinal Ses Geliştirme (16) ve Saf Vokal
+(17) aralığındadır ve bant başına filtre türü taşır; dengesi ise ADV özniteliği 12'de
+(`0x32` = merkez) yaşar, komut 22 sessizdir. H3S ayrıca adını ancak bağlandıktan sonra bildirir
+(ADV özniteliği 1), bu yüzden model tabloları tarama sonucuna değil bildirilen ada göre seçilir.
+Komut 31, **Bağlantı kesildikten sonra kapanma** olarak sunulur (5/10/30/60 dakika veya kapalı).
 ## Derleme
 
 Gereksinimler: JDK 21 ve API 37 kurulu bir Android SDK.

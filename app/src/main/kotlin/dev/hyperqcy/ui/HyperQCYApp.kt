@@ -79,6 +79,7 @@ import top.yukonga.miuix.kmp.icon.extended.Refresh
 fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val connection by viewModel.connectionState.collectAsStateWithLifecycle()
     val connectedDevice by viewModel.connectedDevice.collectAsStateWithLifecycle()
+    val reportedName by viewModel.reportedName.collectAsStateWithLifecycle()
     val transport by viewModel.transport.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
@@ -123,6 +124,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val windDetection by viewModel.windDetection.collectAsStateWithLifecycle()
     val promptVolume by viewModel.promptVolume.collectAsStateWithLifecycle()
     val autoPowerOff by viewModel.autoPowerOff.collectAsStateWithLifecycle()
+    val disconnectPowerOff by viewModel.disconnectPowerOff.collectAsStateWithLifecycle()
     val balance by viewModel.balance.collectAsStateWithLifecycle()
     val pairName by viewModel.pairName.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
@@ -163,7 +165,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val connected = connection as? ConnectionState.Connected
     val activeDevice = connectedDevice
         ?: devices.firstOrNull { it.address == connected?.address }
-    val deviceName = activeDevice?.displayName ?: "QCY headset"
+    // The scan name is often missing ("QCY headset"); once connected the headset names
+    // itself, and that name is what the model-specific tables are keyed by.
+    val deviceName = reportedName ?: activeDevice?.displayName ?: "QCY headset"
 
     if (connected == null) {
         ScanScreen(
@@ -195,7 +199,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     // At the device home page the platform default (leave the app) is what we want.
     BackHandler(enabled = !isRoot) { nav = nav.pop() }
     val useButtonIds = remember(deviceName) {
-        BleScanner.baseKeyOf(deviceName) in setOf("h3", "h3anc")
+        BleScanner.baseKeyOf(deviceName) in setOf("h3", "h3anc", "h3s")
     }
     // JieLi models answer slower and some never report a feature at all; their pages stay
     // reachable anyway, because the vendor app writes those features without a read.
@@ -248,7 +252,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     battery = battery,
                     firmware = firmwareVersion,
                     transportLabel = transportLabel(transport),
-                    noiseSummary = noiseSummary(noiseMode, ancSetting)
+                    noiseSummary = noiseSummary(noiseMode, ancSetting, deviceName)
                         ?: if (isJieLi) "Tap to configure noise cancellation" else null,
                     soundSummary = soundSummary(equalizer, equalizerLeft, equalizerRight)
                         ?: classicEqSummary(classicEq)
@@ -287,6 +291,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onLevel = viewModel::setAncLevel,
                     onMonitor = viewModel::setMonitor,
                     available = isJieLi,
+                    deviceName = deviceName,
                 )
 
                 SettingsDestination.SOUND -> SettingsSoundPage(
@@ -404,6 +409,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     volumeLeft = volume?.left,
                     volumeRight = volume?.right,
                     volumeMax = volume?.max,
+                    deviceName = deviceName,
                     onLdac = viewModel::setLdac,
                     onMultipoint = viewModel::setMultipoint,
                     onWind = viewModel::setWindDetection,
@@ -419,6 +425,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 SettingsDestination.POWER -> SettingsPowerPage(
                     autoPowerOffMinutes = autoPowerOff?.minutes,
                     onAutoPowerOff = viewModel::setAutoPowerOff,
+                    disconnectPowerOffMinutes = disconnectPowerOff?.minutes,
+                    onDisconnectPowerOff = viewModel::setDisconnectPowerOff,
                 )
 
                 SettingsDestination.LED -> SettingsLedPage(
@@ -541,7 +549,7 @@ private fun transportLabel(transport: Transport?): String? = when (transport) {
     null -> null
 }
 
-private fun noiseSummary(mode: NoiseMode?, anc: AncSetting?): String? {
+private fun noiseSummary(mode: NoiseMode?, anc: AncSetting?, deviceName: String?): String? {
     if (mode == null) return null
     val label = when (mode) {
         NoiseMode.OFF -> "Off"
@@ -549,7 +557,7 @@ private fun noiseSummary(mode: NoiseMode?, anc: AncSetting?): String? {
         NoiseMode.TRANSPARENCY -> "Transparency"
     }
     val scene = if (mode == NoiseMode.ANC && anc != null) {
-        AncScene.fromSubScene(anc.subScene)?.name
+        AncScene.fromSubScene(deviceName, anc.subScene)?.name
             ?.lowercase()
             ?.replaceFirstChar { it.titlecase() }
     } else {

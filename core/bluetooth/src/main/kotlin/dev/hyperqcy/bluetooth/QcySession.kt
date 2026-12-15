@@ -11,6 +11,7 @@ import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
 import dev.hyperqcy.protocol.AutoPowerOff
 import dev.hyperqcy.protocol.Balance
+import dev.hyperqcy.protocol.DisconnectPowerOff
 import dev.hyperqcy.protocol.BatteryStatus
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.Compactness
@@ -135,6 +136,16 @@ class QcySession(context: Context) {
     private val _battery = MutableStateFlow<BatteryStatus?>(null)
     val battery: StateFlow<BatteryStatus?> = _battery.asStateFlow()
 
+    /**
+     * Model name the headset itself reports (ADV attribute 1).
+     *
+     * Scanning only sees the advertisement; a unit that advertises no name is listed as
+     * "QCY headset". Once connected, the headset names itself (`QCY H3S`), and that name
+     * both drives the UI title and selects the model-specific scene/preset/battery tables.
+     */
+    private val _reportedName = MutableStateFlow<String?>(null)
+    val reportedName: StateFlow<String?> = _reportedName.asStateFlow()
+
     private val _ancSetting = MutableStateFlow<AncSetting?>(null)
     val ancSetting: StateFlow<AncSetting?> = _ancSetting.asStateFlow()
 
@@ -196,6 +207,9 @@ class QcySession(context: Context) {
 
     private val _balance = MutableStateFlow<Balance?>(null)
     val balance: StateFlow<Balance?> = _balance.asStateFlow()
+
+    private val _disconnectPowerOff = MutableStateFlow<DisconnectPowerOff?>(null)
+    val disconnectPowerOff: StateFlow<DisconnectPowerOff?> = _disconnectPowerOff.asStateFlow()
 
     private val _pairName = MutableStateFlow<PairName?>(null)
     val pairName: StateFlow<PairName?> = _pairName.asStateFlow()
@@ -312,6 +326,31 @@ class QcySession(context: Context) {
     private var jieLi: JieLiLink? = null
     private var h3 = false
 
+    /** Normalised model key (`qcy h3s app` → `h3s`), used for model-specific tables. */
+    private var deviceKey: String = ""
+
+    /** Over-ear models report one battery, not two cells. */
+    private var overEar = false
+
+    /** Guards the one-time upgrade to the H3-family flow after the headset names itself. */
+    private var adoptingH3 = false
+
+    /**
+     * Local writes newer than the value an ACK echoes back.
+     *
+     * Some firmware acknowledges a single-value write with the value it had before applying
+     * it. The optimistic local value is what the UI shows, so the echo is ignored for a
+     * short window; the headset's own later report (or a reconnect read) still wins.
+     */
+    private val recentWrites = HashMap<Int, Long>()
+
+    private fun noteLocalWrite(command: Int, windowMs: Long = SINGLE_VALUE_ECHO_WINDOW_MS) {
+        recentWrites[command] = SystemClock.elapsedRealtime() + windowMs
+    }
+
+    private fun echoSuppressed(command: Int): Boolean =
+        (recentWrites[command] ?: 0L) > SystemClock.elapsedRealtime()
+
     /** Last successful target, used to re-open the link after the headset drops it. */
     private var lastLink: LinkRequest? = null
     private var linkEstablished = false
@@ -325,7 +364,7 @@ class QcySession(context: Context) {
         scope.launch {
             client.notifications.collect { notification ->
                 when (notification.characteristic) {
-                    QcyUuids.BATTERY -> BatteryStatus.decode(notification.data)?.let { _battery.value = it }
+                    QcyUuids.BATTERY -> BatteryStatus.decode(notification.data)?.let(::publishBattery)
                     QcyUuids.COMMAND_NOTIFY -> handleFrame(notification.data)
                     QcyUuids.EQ -> _eqUpdates.emit(notification.data)
                     QcyUuids.JIELI_NOTIFY -> jieLi?.onNotification(notification.data)
@@ -399,6 +438,8 @@ class QcySession(context: Context) {
         stopBatteryPolling()
         resetState()
         h3 = isH3(name)
+        deviceKey = BleScanner.baseKeyOf(name)
+        overEar = deviceKey.startsWith("h3")
         var lastError: Exception? = null
 
         suspend fun open(candidate: String): Boolean = try {
@@ -510,7 +551,7 @@ class QcySession(context: Context) {
     suspend fun refreshBattery() {
         when (_transport.value) {
             Transport.A001 -> runCatching { client.read(QcyUuids.SERVICE, QcyUuids.BATTERY) }
-                .onSuccess { data -> BatteryStatus.decode(data)?.let { _battery.value = it } }
+                .onSuccess { data -> BatteryStatus.decode(data)?.let(::publishBattery) }
                 .onFailure { Log.w(TAG, "battery refresh failed", it) }
 
             Transport.JIELI -> runCatching { jieLi?.requestBattery() }
@@ -537,10 +578,11 @@ class QcySession(context: Context) {
         batteryPollJob = null
     }
 
-    suspend fun refresh() {        when (_transport.value) {
+    suspend fun refresh() {
+        when (_transport.value) {
             Transport.A001 -> {
                 runCatching { BatteryStatus.decode(client.read(QcyUuids.SERVICE, QcyUuids.BATTERY)) }
-                    .onSuccess { _battery.value = it }
+                    .onSuccess { it?.let(::publishBattery) }
                 runCatching { handleFrame(frameQuery()) }
                 refreshA001Controls()
             }
@@ -555,7 +597,7 @@ class QcySession(context: Context) {
         when (_transport.value) {
             Transport.A001 -> {
                 runCatching { BatteryStatus.decode(client.read(QcyUuids.SERVICE, QcyUuids.BATTERY)) }
-                    .onSuccess { _battery.value = it }
+                    .onSuccess { it?.let(::publishBattery) }
                 runCatching { handleFrame(frameQuery()) }
                 QcyCommandId.REFRESH_COMMANDS.forEach { id ->
                     runCatching { send(SettingsCommands.request(id)) }
@@ -701,12 +743,14 @@ class QcySession(context: Context) {
                 val current = _ancSetting.value
                 val scene = current?.let {
                     if (!h3 && it.mode == mode && mode == NoiseMode.ANC) {
-                        AncScene.fromSubScene(it.subScene)
+                        AncScene.fromSubScene(deviceKey, it.subScene)
                     } else {
                         null
                     }
                 }
-                setAnc(scene?.let(NoiseCommands::forScene) ?: jieliSetting(mode))
+                setAnc(
+                    scene?.let { NoiseCommands.forScene(it, deviceKey) } ?: jieliSetting(mode),
+                )
             }
             null -> Unit
         }
@@ -728,6 +772,11 @@ class QcySession(context: Context) {
         NoiseMode.OFF -> AncSetting(mode, subScene = 0, level = 0)
     }
 
+    /** Applies one of the model's [AncScene] presets, numbering it for this headset. */
+    suspend fun setAncScene(scene: AncScene) {
+        setAnc(NoiseCommands.forScene(scene, deviceKey))
+    }
+
     suspend fun setAnc(setting: AncSetting) {
         when (_transport.value) {
             Transport.A001 -> send(NoiseCommands.setAnc(setting))
@@ -747,7 +796,7 @@ class QcySession(context: Context) {
      * firmware and a command-23 triple on newer; see `JieLiLink.setAncLevel`.
      */
     suspend fun setAncLevel(level: Int) {
-        val clamped = level.coerceIn(0, 100)
+        val clamped = level.coerceIn(0, ancLevelMax)
         when (_transport.value) {
             Transport.A001 -> {
                 val base = _ancSetting.value
@@ -765,6 +814,10 @@ class QcySession(context: Context) {
             null -> Unit
         }
     }
+
+    /** H3S scenes take a 0..2 level; every other model keeps the 0..100 percentage. */
+    private val ancLevelMax: Int
+        get() = if (deviceKey.startsWith("h3s")) 2 else 100
 
     // --- Equaliser ---
 
@@ -1039,7 +1092,14 @@ class QcySession(context: Context) {
     suspend fun setPromptVolume(current: Int) {
         val known = _promptVolume.value
         val next = PromptVolume(current, known?.max ?: 100)
-        sendSettings(SettingsCommands.promptVolume(current))
+        // The H3S panel writes a u16 LE value (`0600` = 6); the one-byte form the older
+        // firmware accepted is ignored there.
+        val command = if (deviceKey.startsWith("h3s")) {
+            QcyCommand(QcyCommandId.TONE_VOLUME, byteArrayOf(current.toByte(), 0))
+        } else {
+            SettingsCommands.promptVolume(current)
+        }
+        sendSettings(command)
         _promptVolume.value = next
     }
 
@@ -1053,7 +1113,19 @@ class QcySession(context: Context) {
     suspend fun setBalance(value: Int) {
         val clamped = value.coerceIn(0, 100)
         sendSettings(SettingsCommands.balance(clamped))
+        // Newer firmware keeps balance in ADV info and may ignore command 22; write both the
+        // way the mode setter does, so the change lands on either layout.
+        if (_transport.value == Transport.JIELI && jieLi?.usesNewFirmware == true) {
+            jieLi?.setAdvBalance(clamped)
+        }
         _balance.value = Balance(clamped)
+    }
+
+    /** Power-off delay after a disconnect (command 31). */
+    suspend fun setDisconnectPowerOff(minutes: Int) {
+        val next = DisconnectPowerOff(minutes)
+        sendSettings(SettingsCommands.disconnectPowerOff(next.minutes))
+        _disconnectPowerOff.value = next
     }
 
     suspend fun setPairName(name: String) {
@@ -1075,11 +1147,13 @@ class QcySession(context: Context) {
     suspend fun setSpaceAudioMode(value: Int) {
         sendSettings(SettingsCommands.spaceAudioMode(value))
         _spaceAudioMode.value = value
+        noteLocalWrite(QcyCommandId.SPACE_AUDIO_MODE)
     }
 
     suspend fun setMusicMode(value: Int) {
         sendSettings(SettingsCommands.musicMode(value))
         _musicMode.value = value
+        noteLocalWrite(QcyCommandId.MUSIC_MODE)
     }
 
     suspend fun setEnvAdaptation(value: Int) {
@@ -1100,6 +1174,7 @@ class QcySession(context: Context) {
     suspend fun setPlayMode(value: Int) {
         sendSettings(SettingsCommands.playMode(value))
         _playMode.value = value
+        noteLocalWrite(QcyCommandId.PLAY_MODE)
     }
 
     /**
@@ -1372,7 +1447,7 @@ class QcySession(context: Context) {
                 .onFailure { Log.w(TAG, "initial battery read failed (attempt ${attempt + 1})", it) }
                 .getOrNull()
             if (status != null) {
-                _battery.value = status
+                publishBattery(status)
                 break
             }
             if (attempt == 0) delay(INITIAL_BATTERY_RETRY_MS)
@@ -1401,7 +1476,7 @@ class QcySession(context: Context) {
         if (packet.isCommand) return
         when (packet.opCode) {
             RcspFrame.OPCODE_CUSTOM -> {
-                JieLiCommands.battery(packet.payload)?.let { _battery.value = it }
+                JieLiCommands.battery(packet.payload)?.let(::publishBattery)
                 JieLiCommands.ancSetting(packet.payload)?.let { applySetting(it) }
                 val response = JieLiCommands.parseResponse(packet.payload)
                 if (response != null) {
@@ -1420,11 +1495,13 @@ class QcySession(context: Context) {
 
             RcspFrame.OPCODE_GET_ADV_INFO -> if (h3) {
                 H3Commands.batteryPercent(packet.payload)
-                    ?.let { _battery.value = BatteryStatus.aggregate(it) }
+                    ?.let { publishBattery(BatteryStatus.aggregate(it)) }
                 // The H3 answers the same `[len][type][value]` triples; pick up its touch
                 // map and noise state when it includes them instead of dropping the packet.
                 val state = JieLiAdvInfo.parse(packet.payload)
+                observeReportedName(state.name)
                 state.touchSettings?.let { _touchSettings.value = it }
+                state.balance?.let { _balance.value = Balance(it) }
                 state.noise?.let { noise ->
                     noise.noiseMode?.let { mode ->
                         _noiseMode.value = mode
@@ -1438,8 +1515,10 @@ class QcySession(context: Context) {
     }
 
     private fun applyAdvState(state: AdvState) {
-        state.battery?.let { _battery.value = it }
+        observeReportedName(state.name)
+        state.battery?.let(::publishBattery)
         state.touchSettings?.let { _touchSettings.value = it }
+        state.balance?.let { _balance.value = Balance(it) }
         state.noise?.let { noise ->
             val mode = noise.noiseMode
             _noiseMode.value = mode
@@ -1508,8 +1587,12 @@ class QcySession(context: Context) {
             QcyCommandId.IN_EAR_DETECTION ->
                 ToggleCommand.isOn(payload)?.let { _inEarDetection.value = it }
 
+            // The H3S panel has no sleep mode; its command 16 answer is a stale default and
+            // writes are ignored, so the row stays hidden instead of promising a feature.
             QcyCommandId.SLEEP_MODE ->
-                ToggleCommand.isOn(payload)?.let { _sleepMode.value = it }
+                ToggleCommand.isOn(payload)?.let {
+                    if (!deviceKey.startsWith("h3s")) _sleepMode.value = it
+                }
 
             QcyCommandId.MONITOR ->
                 ToggleCommand.isOn(payload)?.let { _monitor.value = it }
@@ -1541,6 +1624,9 @@ class QcySession(context: Context) {
             QcyCommandId.BALANCE ->
                 Balance.decode(payload)?.let { _balance.value = it }
 
+            QcyCommandId.STANDBY ->
+                DisconnectPowerOff.decode(payload)?.let { _disconnectPowerOff.value = it }
+
             QcyCommandId.PAIR_NAME ->
                 _pairName.value = PairName.decode(payload)
 
@@ -1570,10 +1656,14 @@ class QcySession(context: Context) {
                 FirmwareVersion.decode(payload)?.let { _firmwareVersion.value = it }
 
             QcyCommandId.SPACE_AUDIO_MODE ->
-                SettingsCommands.decodeSingleValue(payload)?.let { _spaceAudioMode.value = it }
+                SettingsCommands.decodeSingleValue(payload)?.let {
+                    if (!echoSuppressed(QcyCommandId.SPACE_AUDIO_MODE)) _spaceAudioMode.value = it
+                }
 
             QcyCommandId.MUSIC_MODE ->
-                SettingsCommands.decodeSingleValue(payload)?.let { _musicMode.value = it }
+                SettingsCommands.decodeSingleValue(payload)?.let {
+                    if (!echoSuppressed(QcyCommandId.MUSIC_MODE)) _musicMode.value = it
+                }
 
             QcyCommandId.ENV_ADAPTATION ->
                 SettingsCommands.decodeSingleValue(payload)?.let { _envAdaptation.value = it }
@@ -1585,7 +1675,9 @@ class QcySession(context: Context) {
                 SettingsCommands.decodeSingleValue(payload)?.let { _inEarSensitivity.value = it }
 
             QcyCommandId.PLAY_MODE ->
-                SettingsCommands.decodeSingleValue(payload)?.let { _playMode.value = it }
+                SettingsCommands.decodeSingleValue(payload)?.let {
+                    if (!echoSuppressed(QcyCommandId.PLAY_MODE)) _playMode.value = it
+                }
 
             QcyCommandId.MAXEQ_COUNT ->
                 SettingsCommands.decodeSingleValue(payload)?.let { _maxEqCount.value = it }
@@ -1628,7 +1720,7 @@ class QcySession(context: Context) {
                 TouchTest.decodeReport(payload)?.let { reportTouchTest(it) }
 
             QcyCommandId.BATTERY ->
-                BatteryStatus.decode(payload)?.let { _battery.value = it }
+                BatteryStatus.decode(payload)?.let(::publishBattery)
         }
     }
 
@@ -1671,6 +1763,8 @@ class QcySession(context: Context) {
         _transport.value = null
         jieLi = null
         h3 = false
+        deviceKey = ""
+        overEar = false
         _battery.value = null
         _ancSetting.value = null
         _noiseMode.value = null
@@ -1691,6 +1785,9 @@ class QcySession(context: Context) {
         _promptVolume.value = null
         _autoPowerOff.value = null
         _balance.value = null
+        _disconnectPowerOff.value = null
+        _reportedName.value = null
+        adoptingH3 = false
         _pairName.value = null
         _volume.value = null
         _ledEffect.value = null
@@ -1719,16 +1816,52 @@ class QcySession(context: Context) {
         _phoneActionStatus.value = null
     }
 
-    /** The H3 family needs the vendor's status handshake and A001-numbered mode bytes. */
+    /**
+     * The H3 family needs the vendor's status handshake and A001-numbered mode bytes.
+     * The H3S answers the same handshake and pushes on opcode `C1` (probe 2026-12-15), and
+     * it only answers custom reads on the new-firmware branch, so it belongs here too.
+     */
     private fun isH3(name: String?): Boolean {
         val key = BleScanner.baseKeyOf(name)
-        return key == "h3" || key == "h3anc"
+        return key in setOf("h3", "h3anc", "h3s", "h3sanc")
+    }
+
+    /** Publishes a battery reading, collapsing it to one cell on over-ear models. */
+    private fun publishBattery(status: BatteryStatus) {
+        _battery.value = if (overEar) status.singleCell() else status
+    }
+
+    /**
+     * Applies the model name the headset reports.
+     *
+     * The advertisement often carries no name, so the session connects without a model.
+     * ADV attribute 1 fixes that: the name updates the UI, selects the model tables, and —
+     * for H3-family models — upgrades the link so the status handshake and the balance /
+     * button-map attributes are read.
+     */
+    private fun observeReportedName(name: String?) {
+        if (name.isNullOrBlank()) return
+        if (_reportedName.value != name) _reportedName.value = name
+        val key = BleScanner.baseKeyOf(name)
+        if (key.isEmpty() || key == deviceKey) return
+        deviceKey = key
+        overEar = key.startsWith("h3")
+        if (isH3(name) && !h3 && !adoptingH3) {
+            adoptingH3 = true
+            scope.launch {
+                runCatching { jieLi?.adoptH3() }
+                adoptingH3 = false
+            }
+        }
     }
 
     private companion object {
         const val TAG = "QcySession"
         const val RECONNECT_ATTEMPTS = 3
         const val RECONNECT_FIRST_DELAY_MS = 1_000L
+
+        /** How long an ACK that echoes the previous single-value setting is ignored. */
+        const val SINGLE_VALUE_ECHO_WINDOW_MS = 1_500L
         const val RECONNECT_DELAY_MS = 2_500L
 
         /**

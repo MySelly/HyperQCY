@@ -44,4 +44,15 @@ class BatteryTest {
         assertTrue(status.leftCharging)
         assertFalse(BatteryStatus.decode(byteArrayOf(0, 0, 0))!!.leftCharging)
     }
+
+    @Test
+    fun `single-cell headphones collapse to one aggregate level`() {
+        val leftOnly = BatteryStatus(10, 0, 0, false, false, false)
+        val rightOnly = BatteryStatus(0, 10, 0, false, false, false)
+
+        assertEquals(10, leftOnly.singleCell().leftPercent)
+        assertTrue(leftOnly.singleCell().isAggregate)
+        assertEquals(10, rightOnly.singleCell().leftPercent)
+        assertTrue(rightOnly.singleCell().isAggregate)
+    }
 }

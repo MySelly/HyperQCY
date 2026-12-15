@@ -99,6 +99,17 @@ class JieLiProtocolTest {
     }
 
     @Test
+    fun `adv parse decodes the balance attribute`() {
+        // H3S probe 2026-12-15: len 2, type 12, value 0x32 (50 = centre).
+        val payload = byteArrayOf(2, 12, 50) + byteArrayOf(2, 99, 7)
+
+        val state = JieLiAdvInfo.parse(payload)
+
+        assertEquals(50, state.balance)
+        assertEquals(setOf(12, 99), state.attributes.keys)
+    }
+
+    @Test
     fun `adv parse keeps every attribute including unknown types`() {
         val payload =
             byteArrayOf(4, 0, 80, 40, 90) +

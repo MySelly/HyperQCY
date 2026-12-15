@@ -117,33 +117,100 @@ data class AncSetting(
  * ANC cancellation scene, the sub-scene byte of [QcyCommandId.ANC_SETTING] while the
  * mode is ANC.
  *
- * Scene ids come from the vendor's own control-panel data for the H3
- * (`sysEQs`/ANC layout, captured 2026-11-24): the panel lists each scene as a
- * `[mode][scene][level]` command range —
- * Noisy `0x010100`–`0x010102`, Commuting `0x010200`–`0x010202`,
- * Indoor `0x010300`–`0x010302`, Wind `0x010400`, Adaptive `0x010500` — with
- * `0x010102` as the ANC default. That contradicts the OpenQCY name table
- * (which had Noisy/Indoor reversed); the vendor panel is authoritative for these models.
+ * Scene ids are model-specific. The old H3 panel (captured 2026-11-24) lists
+ * Noisy `0x0101xx`, Commuting `0x0102xx`, Indoor `0x0103xx`, Wind `0x0104`, Adaptive
+ * `0x0105`; the newer H3S panel (captured 2026-12-15) lists Indoor `0x0101xx`,
+ * Commuting `0x0102xx`, Outdoor `0x0103xx`, Wind `0x0104`, Adaptive `0x0105` — there is
+ * no Noisy scene at all, and `subScene 3` means the opposite thing. Use [scenesFor] and
+ * [fromSubScene] with the model name; the enum's raw ids are the H3 values.
  *
- * | scene       | subScene | noiseValue |
- * |-------------|----------|------------|
- * | ADAPTIVE    | 0x05     | 0x00       |
- * | NOISY       | 0x01     | 0x02       |
- * | COMMUTING   | 0x02     | 0x02       |
- * | INDOOR      | 0x03     | 0x02       |
- * | ANTI_WIND   | 0x04     | 0x00       |
+ * | scene       | H3 subScene | H3S subScene |
+ * |-------------|-------------|--------------|
+ * | ADAPTIVE    | 0x05        | 0x05         |
+ * | NOISY       | 0x01        | —            |
+ * | OUTDOOR     | —           | 0x03         |
+ * | COMMUTING   | 0x02        | 0x02         |
+ * | INDOOR      | 0x03        | 0x01         |
+ * | ANTI_WIND   | 0x04        | 0x04         |
  *
  * Transparency uses `(sub 0x01, noise 0x04)` and normal/off `(0x00, 0x00)`.
  */
 enum class AncScene(val subScene: Int, val noiseValue: Int, val label: String) {
     ADAPTIVE(0x05, 0x00, "Adaptive"),
     NOISY(0x01, 0x02, "Noisy"),
+    OUTDOOR(0x03, 0x02, "Outdoor"),
     COMMUTING(0x02, 0x02, "Commuting"),
     INDOOR(0x03, 0x02, "Indoor"),
     ANTI_WIND(0x04, 0x00, "Anti-wind");
 
     companion object {
-        fun fromSubScene(subScene: Int): AncScene? = entries.firstOrNull { it.subScene == (subScene and 0xFF) }
+        /** Scenes the H3S panel lists, in its display order. */
+        private val H3S_SCENES = listOf(ADAPTIVE, OUTDOOR, COMMUTING, INDOOR, ANTI_WIND)
+
+        /** Scenes the H3 panel lists, in its display order. */
+        private val H3_SCENES = listOf(ADAPTIVE, NOISY, COMMUTING, INDOOR, ANTI_WIND)
+
+        /**
+         * Scenes [deviceName]'s control panel offers.
+         *
+         * The newer H3S firmware renamed the "Noisy" scene to "Outdoor" and swapped the
+         * indoor id, so a model-agnostic list would label the wrong scene. Unknown models
+         * keep the H3 list, which is also what the A001 path has always used.
+         */
+        fun scenesFor(deviceName: String?): List<AncScene> =
+            if (isH3S(deviceName)) H3S_SCENES else H3_SCENES
+
+        /**
+         * The sub-scene byte [deviceName] writes for [scene].
+         *
+         * [AncScene.subScene] holds the H3 numbering. The H3S swapped Indoor and Outdoor,
+         * so writes have to go through this function rather than the enum's raw value.
+         */
+        fun subSceneFor(deviceName: String?, scene: AncScene): Int =
+            if (!isH3S(deviceName)) {
+                scene.subScene
+            } else {
+                when (scene) {
+                    ADAPTIVE -> 0x05
+                    OUTDOOR, INDOOR -> if (scene == OUTDOOR) 0x03 else 0x01
+                    COMMUTING -> 0x02
+                    ANTI_WIND -> 0x04
+                    NOISY -> 0x01
+                }
+            }
+
+        /** The scene [deviceName] uses for [subScene], or null when the model has none. */
+        fun fromSubScene(deviceName: String?, subScene: Int): AncScene? {
+            val value = subScene and 0xFF
+            return scenesFor(deviceName).firstOrNull { subSceneFor(deviceName, it) == value }
+        }
+
+        /** H3-numbered lookup, kept for callers without a device name. */
+        fun fromSubScene(subScene: Int): AncScene? =
+            H3_SCENES.firstOrNull { it.subScene == (subScene and 0xFF) }
+
+        /**
+         * Highest strength value [deviceName] accepts for [scene].
+         *
+         * The H3S panel gives adjustable scenes a 0..2 level and leaves Adaptive and
+         * Anti-wind without one; `0` means the strength slider is hidden. Every other
+         * model keeps the 0..100 percentage the app has always written.
+         */
+        fun maxLevelFor(deviceName: String?, scene: AncScene): Int = when {
+            !deviceName.orEmpty().lowercase().let { it.contains("h3s") } -> 100
+            scene == ADAPTIVE || scene == ANTI_WIND -> 0
+            else -> 2
+        }
+
+        /** `QCY H3S app` and its ANC variant both normalise to this. */
+        private fun isH3S(deviceName: String?): Boolean {
+            val key = deviceName.orEmpty()
+                .lowercase()
+                .filter { it.isLetterOrDigit() }
+                .removePrefix("qcy")
+                .removeSuffix("app")
+            return key.startsWith("h3s")
+        }
     }
 }
 
@@ -190,7 +257,19 @@ object NoiseCommands {
     fun sceneOf(setting: AncSetting): AncScene? =
         if (setting.mode == NoiseMode.ANC) AncScene.fromSubScene(setting.subScene) else null
 
-    /** Builds the [AncSetting] for an [AncScene] (mode ANC). */
+    /** Model-aware [sceneOf]: the H3S and H3 panels number two of the five scenes differently. */
+    fun sceneOf(setting: AncSetting, deviceName: String?): AncScene? =
+        if (setting.mode == NoiseMode.ANC) AncScene.fromSubScene(deviceName, setting.subScene) else null
+
+    /** Builds the [AncSetting] for an [AncScene] (mode ANC), H3 numbering. */
     fun forScene(scene: AncScene): AncSetting =
         AncSetting(NoiseMode.ANC, subScene = scene.subScene, level = scene.noiseValue)
+
+    /** Model-aware [forScene]: the H3S writes some scenes on different sub-scene ids. */
+    fun forScene(scene: AncScene, deviceName: String?): AncSetting =
+        AncSetting(
+            NoiseMode.ANC,
+            subScene = AncScene.subSceneFor(deviceName, scene),
+            level = scene.noiseValue,
+        )
 }

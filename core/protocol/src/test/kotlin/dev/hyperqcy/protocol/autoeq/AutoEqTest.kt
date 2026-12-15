@@ -58,6 +58,17 @@ class AutoEqTest {
     }
 
     @Test
+    fun `low and high pass filters cut on the far side`() {
+        val lowPass = AutoEqFilter(AutoEqFilterType.LOW_PASS, 1_000.0, 0.0, 0.707)
+        val highPass = AutoEqFilter(AutoEqFilterType.HIGH_PASS, 1_000.0, 0.0, 0.707)
+
+        assertTrue(abs(AutoEq.filterResponseDb(lowPass, 100.0)) < 1.0)
+        assertTrue(AutoEq.filterResponseDb(lowPass, 18_000.0) < -20.0)
+        assertTrue(abs(AutoEq.filterResponseDb(highPass, 18_000.0)) < 1.0)
+        assertTrue(AutoEq.filterResponseDb(highPass, 30.0) < -20.0)
+    }
+
+    @Test
     fun `fit respects the graphic equaliser range and keeps the shape`() {
         val profile = AutoEqProfile(
             name = "QCY test",

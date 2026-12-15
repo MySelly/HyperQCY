@@ -186,6 +186,15 @@ data class AdvState(
     val battery: BatteryStatus? = null,
     val noise: AdvNoiseMode? = null,
     val touchSettings: TouchSettings? = null,
+    /** Model name the headset reports in ADV attribute 1 (e.g. `QCY H3S`). */
+    val name: String? = null,
+    /**
+     * Stereo balance as a percentage (0..100, 50 centred), decoded from attribute 12.
+     *
+     * Newer firmware (the H3S among them) answers command 22 with nothing and carries the
+     * balance in ADV info instead; the H3S probe read `0x32` = 50 = centre there.
+     */
+    val balance: Int? = null,
     /**
      * Every attribute in the report, including the ones this app does not decode yet.
      *
@@ -202,10 +211,14 @@ object JieLiAdvInfo {
     const val TYPE_NOISE_MODE = 11
     const val TYPE_TOUCH_SETTINGS = 2
 
+    /** Stereo balance percentage, 50 centred (see [Balance]). */
+    const val TYPE_BALANCE = 12
+
     /** Attribute mask bits, as understood by `GetADVInfoCmd`. */
     const val MASK_BATTERY = 1
     const val MASK_NOISE_MODE = 2048
     const val MASK_TOUCH_SETTINGS = 4
+    const val MASK_BALANCE = 1 shl TYPE_BALANCE
 
     /** `-1` asks the device to report every attribute it supports. */
     const val MASK_ALL = -1
@@ -218,6 +231,8 @@ object JieLiAdvInfo {
         var battery: BatteryStatus? = null
         var noise: AdvNoiseMode? = null
         var touch: TouchSettings? = null
+        var name: String? = null
+        var balance: Int? = null
         val attributes = LinkedHashMap<Int, ByteArray>()
         var index = 0
         while (index + 2 <= payload.size) {
@@ -233,10 +248,16 @@ object JieLiAdvInfo {
                 TYPE_BATTERY -> battery = BatteryStatus.decode(value)
                 TYPE_NOISE_MODE -> noise = AdvNoiseMode.decode(value)
                 TYPE_TOUCH_SETTINGS -> touch = decodeTouchValue(value)
+                TYPE_DEVICE_NAME -> name = value.toString(Charsets.UTF_8)
+                    .trim { it == '\u0000' || it.isWhitespace() }
+                    .takeIf { it.isNotEmpty() }
+                TYPE_BALANCE -> balance = value.firstOrNull()
+                    ?.let { it.toInt() and 0xFF }
+                    ?.takeIf { it in 0..100 }
             }
             index = valueEnd
         }
-        return AdvState(battery, noise, touch, attributes)
+        return AdvState(battery, noise, touch, name, balance, attributes)
     }
 
     /**

@@ -10,7 +10,14 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Biquad kinds used by AutoEq parametric profiles (Equalizer APO names). */
-enum class AutoEqFilterType { PEAKING, LOW_SHELF, HIGH_SHELF }
+/**
+ * Biquad shapes an equaliser band can use.
+ *
+ * AutoEq profiles only carry the first three; the QCY parametric panels also let a band be a
+ * low-pass or high-pass ([LOW_PASS]/[HIGH_PASS]), which the curve preview needs to draw the
+ * vendor's presets correctly.
+ */
+enum class AutoEqFilterType { PEAKING, LOW_SHELF, HIGH_SHELF, LOW_PASS, HIGH_PASS }
 
 /** One biquad of an AutoEq parametric profile. */
 data class AutoEqFilter(
@@ -154,6 +161,29 @@ object AutoEq {
                     a * ((a + 1) + (a - 1) * cosW0 - 2 * rootA * alpha) / a0,
                     2 * ((a - 1) - (a + 1) * cosW0) / a0,
                     ((a + 1) - (a - 1) * cosW0 - 2 * rootA * alpha) / a0,
+                )
+            }
+
+            AutoEqFilterType.LOW_PASS -> {
+                // RBJ cookbook low-pass; the band gain is unused, as on the vendor panels.
+                val a0 = 1 + alpha
+                doubleArrayOf(
+                    (1 - cosW0) / 2 / a0,
+                    (1 - cosW0) / a0,
+                    (1 - cosW0) / 2 / a0,
+                    -2 * cosW0 / a0,
+                    (1 - alpha) / a0,
+                )
+            }
+
+            AutoEqFilterType.HIGH_PASS -> {
+                val a0 = 1 + alpha
+                doubleArrayOf(
+                    (1 + cosW0) / 2 / a0,
+                    -(1 + cosW0) / a0,
+                    (1 + cosW0) / 2 / a0,
+                    -2 * cosW0 / a0,
+                    (1 - alpha) / a0,
                 )
             }
         }

@@ -48,9 +48,9 @@ values because no label table exists in the app.
 Community: The maintainer's Telegram account <https://t.me/mysellysenpai> and the help chat
 <https://t.me/mysellyschat>. Both are linked from **About → Community**.
 
-Target devices: **QCY T13 ANC** and **QCY H3 ANC**. The T13 ANC is driven over JieLi RCSP
-(service `A002`); other QCY models that expose the same A001 GATT service will likely work
-as well.
+Target devices: **QCY T13 ANC**, **QCY H3 ANC** and **QCY H3S**. The T13 ANC and H3S are
+driven over JieLi RCSP (service `A002`); other QCY models that expose the same A001 GATT
+service will likely work as well.
 
 ## Design
 
@@ -131,6 +131,15 @@ from the preset's shape instead of a flat curve. On the H3, whose panel exposes 
 against the target response) so every panel band is editable. Balance uses the vendor's 0–100
 percentage scale with 50 centred; the touch picker lists only the functions the model's panel
 offers (H3: ids 0–7; T13 ANC: ids 0–7 plus `0A`, shown as "ANC mode").
+
+The H3S panel (captured 2026-12-15) widened that model handling: its ANC scenes are
+Adaptive/Outdoor/Commuting/Indoor/Anti-wind with `Indoor` and `Outdoor` on the ids the H3 uses
+for `Noisy` and `Indoor`, its parametric presets run 1–6 plus Spatial Sound (10), Soft Dive
+(15), Original Sound Enhancement (16) and Pure Vocal (17) with per-band filter types, and its
+balance lives in ADV attribute 12 (`0x32` = centre) while command 22 stays silent. The H3S
+also names itself only after connecting (ADV attribute 1), so model-specific tables are keyed
+off that reported name, not the scan result. Command 31 is exposed as **Power off after
+disconnect** (5/10/30/60 minutes or off).
 
 ## Building
 

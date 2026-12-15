@@ -158,6 +158,44 @@ data class AutoPowerOff(
 }
 
 /**
+ * Power-off delay after the headset loses its connection
+ * ([QcyCommandId.STANDBY], the vendor panel's "power off after disconnect").
+ *
+ * The H3S panel offers 5, 10, 30 and 60 minutes plus off, and its report is a u16 LE
+ * minute count: the 2026-12-15 probe answered `05 00` (5 minutes). `0xFFFF` disables it.
+ */
+data class DisconnectPowerOff(val minutes: Int) {
+    init {
+        require(minutes in 0..0xFFFF) { "minutes out of range: $minutes" }
+    }
+
+    /** True when the headset never powers off on its own. */
+    val isOff: Boolean
+        get() = minutes == OFF
+
+    fun encode(): ByteArray = byteArrayOf(
+        minutes.toByte(),
+        (minutes shr 8).toByte(),
+    )
+
+    fun toCommand(): QcyCommand = QcyCommand(QcyCommandId.STANDBY, encode())
+
+    companion object {
+        /** u16 LE value meaning "do not power off". */
+        const val OFF = 0xFFFF
+
+        /** Choices the H3S panel lists, in order. */
+        val PANEL_CHOICES = listOf(5, 10, 30, 60)
+
+        fun decode(payload: ByteArray): DisconnectPowerOff? {
+            if (payload.size < 2) return null
+            val minutes = (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8)
+            return DisconnectPowerOff(minutes)
+        }
+    }
+}
+
+/**
  * Prompt (tone) volume ([QcyCommandId.TONE_VOLUME], APK "TONEVOLUME", OpenQCY
  * `SetPromptVolume`). Report `[current, max]` — hardware transcript `FF041D02040F`
  * decodes as current 4 / max 15; write sends `[current]`.
@@ -822,6 +860,9 @@ object SettingsCommands {
 
     /** Auto power-off write ([QcyCommandId.AUTO_POWER_OFF]); [AutoPowerOff.NEVER] disables. */
     fun autoPowerOff(minutes: Int): QcyCommand = AutoPowerOff(minutes).toCommand()
+
+    /** Power-off delay after a disconnect write ([QcyCommandId.STANDBY]). */
+    fun disconnectPowerOff(minutes: Int): QcyCommand = DisconnectPowerOff(minutes).toCommand()
 
     /** Balance write ([QcyCommandId.BALANCE]). */
     fun balance(value: Int): QcyCommand = Balance(value).toCommand()

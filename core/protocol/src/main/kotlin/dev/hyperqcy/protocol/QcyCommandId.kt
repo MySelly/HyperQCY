@@ -119,7 +119,11 @@ object QcyCommandId {
     /** APK `CMDID_TAKEPHOTO`: camera shutter action. */
     const val TAKE_PHOTO = 30
 
-    /** APK `CMDID_STANDBY`: standby control. */
+    /**
+     * APK `CMDID_STANDBY`: power-off delay after a disconnect. Payload `[minutes u16 LE]`
+     * (`0xFFFF` = never); the H3S panel names it "power off after disconnect" and offers
+     * 5/10/30/60 minutes. See [DisconnectPowerOff].
+     */
     const val STANDBY = 31
 
     /**
@@ -327,6 +331,7 @@ object QcyCommandId {
         WIND_DETECTION,
         TONE_VOLUME,
         AUTO_POWER_OFF,
+        STANDBY,
         BATTERY,
         VERSION,
         EQ_PARAMS,

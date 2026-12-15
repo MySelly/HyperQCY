@@ -26,6 +26,19 @@ data class BatteryStatus(
     val hasCase: Boolean
         get() = !isAggregate && casePercent > 0
 
+    /**
+     * The same level as a single-cell headphone report.
+     *
+     * Over-ear headsets put the only battery in whichever slot their firmware chose — the
+     * H3S answers `0A 00 00` on ADV and `00 0A 00` on the custom read — so a cell reading of
+     * "L 0 %, R 10 %" is wrong for them. Taking the higher cell and presenting it as the
+     * aggregate keeps the percentage truthful and hides the empty second cell.
+     */
+    fun singleCell(): BatteryStatus {
+        if (isAggregate) return this
+        return aggregate(maxOf(leftPercent, rightPercent).coerceIn(0, 100))
+    }
+
     companion object {
         /**
          * A single aggregate percentage, as newer JieLi firmware (H3) reports it.

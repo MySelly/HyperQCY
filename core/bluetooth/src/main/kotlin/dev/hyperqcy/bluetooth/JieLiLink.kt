@@ -42,10 +42,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 class JieLiLink(
     private val client: QcyGattClient,
     newFirmware: Boolean?,
-    private val h3: Boolean = false,
+    h3: Boolean = false,
 ) {
     /** null until the advertisement (or a probe) tells us which firmware branch to use. */
     private var newFirmware: Boolean? = if (h3) true else newFirmware
+
+    /**
+     * Whether to treat this link as the H3 family (status handshake and ADV reports).
+     *
+     * A headset that did not advertise a name starts on the generic branch; when its ADV
+     * device-name attribute reveals an H3-family model, [adoptH3] upgrades the link.
+     */
+    private var h3: Boolean = h3
 
     private companion object {
         const val RESPONSE_TIMEOUT_MS = 4_000L
@@ -89,6 +97,21 @@ class JieLiLink(
     suspend fun start() {
         client.enableNotifications(QcyUuids.JIELI_SERVICE, QcyUuids.JIELI_NOTIFY)
         if (newFirmware == null) probeFirmware()
+        refresh()
+    }
+
+    /**
+     * Switches to the H3-family flow after the headset named itself.
+     *
+     * Scanning only sees what the advertisement carries; a unit that advertises no name is
+     * registered as "QCY headset" and starts on the generic branch. The ADV device-name
+     * attribute (type 1) reveals the real model, and this re-runs the handshake that only
+     * the H3 flow sends.
+     */
+    suspend fun adoptH3() {
+        if (h3) return
+        h3 = true
+        newFirmware = true
         refresh()
     }
 
@@ -156,8 +179,25 @@ class JieLiLink(
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.EQ_PARAMS)))
             sendPaced(RcspFrame.getSysInfo(nextSequence(), JieLiEq.readBody()))
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.JIELI_GAME_MODE)))
+            // Newer H3-family firmware answers these custom reads (the H3S probe returned
+            // data for 20/29/31/35/36/45/46); older H3 units ACK them empty, harmlessly.
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.AUTO_POWER_OFF)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.TONE_VOLUME)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.STANDBY)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.LDAC)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.MORE_DEVICE)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.SPACE_AUDIO)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.MUSIC_MODE)))
             return
         }
+        // Attribute reports carry the model name, button map and balance. Without this a
+        // headset that advertised no name would stay unrecognised and its balance (ADV
+        // type 12, the H3S's only balance path) would never be read.
+        sendPaced(RcspFrame.getAdvInfo(nextSequence(), JieLiAdvInfo.MASK_ALL))
+        // The H3S ignores MASK_ALL and instead answers the status handshake with a full
+        // `C1` push (name, battery, button map, balance). It is a read-only request, so
+        // send it here as well; the reply is what lets the session adopt the real model.
+        sendPaced(H3Commands.statusQuery(nextSequence()))
         send(RcspFrame.custom(nextSequence(), JieLiCommands.batteryRequest()))
         send(RcspFrame.custom(nextSequence(), JieLiCommands.ancRequest()))
         send(RcspFrame.getSysInfo(nextSequence(), JieLiEq.readBody()))
@@ -329,6 +369,26 @@ class JieLiLink(
     suspend fun requestCustom(command: Int) {
         send(RcspFrame.custom(nextSequence(), JieLiCommands.read(command)))
     }
+
+    /**
+     * Writes stereo balance through ADV attribute 12.
+     *
+     * Newer firmware (the H3S among them) leaves custom command 22 unanswered and keeps the
+     * balance in ADV info; 50 is centre, matching the 0..100 scale command 22 uses.
+     */
+    suspend fun setAdvBalance(percent: Int) {
+        send(
+            RcspFrame.setAdvInfo(
+                nextSequence(),
+                JieLiAdvInfo.TYPE_BALANCE,
+                byteArrayOf(percent.coerceIn(0, 100).toByte()),
+            ),
+        )
+    }
+
+    /** True when the advertisement (or a probe) identified the new-firmware branch. */
+    val usesNewFirmware: Boolean
+        get() = newFirmware == true
 
     /**
      * Asks for the state handshake frames the diagnostic probe wants to observe.

@@ -243,6 +243,56 @@ class HeadsetSettingsTest {
         assertEquals(AncScene.COMMUTING, NoiseCommands.sceneOf(setting))
     }
 
+    // --- Model-specific ANC scenes and presets (H3S panel, 2026-12-15) ---
+
+    @Test
+    fun `anc scenes follow the model panel`() {
+        assertEquals(
+            listOf(AncScene.ADAPTIVE, AncScene.NOISY, AncScene.COMMUTING, AncScene.INDOOR, AncScene.ANTI_WIND),
+            AncScene.scenesFor("QCY H3"),
+        )
+        assertEquals(
+            listOf(AncScene.ADAPTIVE, AncScene.OUTDOOR, AncScene.COMMUTING, AncScene.INDOOR, AncScene.ANTI_WIND),
+            AncScene.scenesFor("QCY H3S"),
+        )
+        assertEquals(AncScene.INDOOR, AncScene.fromSubScene("QCY H3S", 1))
+        assertEquals(AncScene.OUTDOOR, AncScene.fromSubScene("QCY H3S", 3))
+        assertEquals(AncScene.NOISY, AncScene.fromSubScene("QCY H3", 1))
+        assertEquals(AncScene.INDOOR, AncScene.fromSubScene("QCY H3", 3))
+    }
+
+    @Test
+    fun `anc strength range follows the model panel`() {
+        assertEquals(0, AncScene.maxLevelFor("QCY H3S", AncScene.ADAPTIVE))
+        assertEquals(2, AncScene.maxLevelFor("QCY H3S", AncScene.OUTDOOR))
+        assertEquals(100, AncScene.maxLevelFor("QCY H3", AncScene.INDOOR))
+        assertEquals(100, AncScene.maxLevelFor(null, AncScene.INDOOR))
+    }
+
+    @Test
+    fun `the H3S preset table starts at one and includes the extra presets`() {
+        val presets = EqPreset.presetsFor("QCY H3S app")
+        assertEquals(1, presets.first().index)
+        assertEquals("Default", EqPreset.fromIndex("QCY H3S", 1).name)
+        assertEquals("Spatial Sound", EqPreset.fromIndex("QCY H3S", 10).name)
+        assertEquals("Soft Dive", EqPreset.fromIndex("QCY H3S", 15).name)
+        assertEquals("Original Sound Enhancement", EqPreset.fromIndex("QCY H3S", 16).name)
+        assertEquals("Pure Vocal", EqPreset.fromIndex("QCY H3S", 17).name)
+        assertEquals("Custom", EqPreset.fromIndex("QCY H3S", EqPreset.CUSTOM_INDEX).name)
+        // The H3 keeps its zero-based table.
+        assertEquals(0, EqPreset.presetsFor("QCY H3").first().index)
+    }
+
+    // --- Disconnect power-off (cmd 31) ---
+
+    @Test
+    fun `disconnect power-off round-trips minutes`() {
+        assertArrayEquals(byteArrayOf(5, 0), DisconnectPowerOff(5).encode())
+        assertEquals(5, DisconnectPowerOff.decode(byteArrayOf(5, 0))?.minutes)
+        assertEquals(60, DisconnectPowerOff.decode(byteArrayOf(60, 0))?.minutes)
+        assertTrue(DisconnectPowerOff.decode(byteArrayOf(0xFF.toByte(), 0xFF.toByte()))!!.isOff)
+    }
+
     // --- Touch actions follow FunCons for ids 10-13 ---
 
     @Test

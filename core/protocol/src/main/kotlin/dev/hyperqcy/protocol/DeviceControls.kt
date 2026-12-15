@@ -159,10 +159,52 @@ data class EqPreset(
             EqPreset(CUSTOM_INDEX, "Custom"),
         )
 
+        /**
+         * Preset slots the H3S panel lists (captured 2026-12-15).
+         *
+         * This firmware numbers its presets from 1 — Default is `eqIndex 1`, not 0 — and it
+         * adds Spatial Sound (10), Soft Dive (15), Original Sound Enhancement (16) and Pure
+         * Vocal (17) on top of the usual six. The probe's readback used index 8 for the user
+         * curve on this model as well.
+         */
+        val H3S_PRESETS: List<EqPreset> = listOf(
+            EqPreset(1, "Default"),
+            EqPreset(2, "Pop"),
+            EqPreset(3, "Bass"),
+            EqPreset(4, "Rock"),
+            EqPreset(5, "Soft"),
+            EqPreset(6, "Classic"),
+            EqPreset(10, "Spatial Sound"),
+            EqPreset(15, "Soft Dive"),
+            EqPreset(16, "Original Sound Enhancement"),
+            EqPreset(17, "Pure Vocal"),
+            EqPreset(CUSTOM_INDEX, "Custom"),
+        )
+
+        /** Preset slots for [deviceName]; the H3S has its own numbering. */
+        fun presetsFor(deviceName: String?): List<EqPreset> =
+            if (isH3S(deviceName)) H3S_PRESETS else DEFAULT_PRESETS
+
         /** Returns the named preset for [index], or a generated label for unknown ids. */
         fun fromIndex(index: Int): EqPreset {
             val value = index and 0xFF
             return DEFAULT_PRESETS.firstOrNull { it.index == value } ?: EqPreset(value, "Preset $value")
+        }
+
+        /** Model-aware [fromIndex]. */
+        fun fromIndex(deviceName: String?, index: Int): EqPreset {
+            val value = index and 0xFF
+            val presets = presetsFor(deviceName)
+            return presets.firstOrNull { it.index == value } ?: EqPreset(value, "Preset $value")
+        }
+
+        private fun isH3S(deviceName: String?): Boolean {
+            val key = deviceName.orEmpty()
+                .lowercase()
+                .filter { it.isLetterOrDigit() }
+                .removePrefix("qcy")
+                .removeSuffix("app")
+            return key.startsWith("h3s")
         }
     }
 }

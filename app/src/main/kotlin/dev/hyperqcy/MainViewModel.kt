@@ -44,6 +44,7 @@ import dev.hyperqcy.protocol.Balance
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.onPanelLayout
+import dev.hyperqcy.protocol.withCurve
 import dev.hyperqcy.protocol.GameConfig
 import dev.hyperqcy.protocol.H3Commands
 import dev.hyperqcy.protocol.JieLiAdvInfo
@@ -144,6 +145,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val connectionState = session.connectionState
     val transport = session.transport
     val battery = session.battery
+
+    /** Model name the headset reports once connected (advertisements often omit it). */
+    val reportedName = session.reportedName
     val noiseMode = session.noiseMode
     val ancSetting = session.ancSetting
     val equalizer = session.equalizer
@@ -164,6 +168,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val windDetection = session.windDetection
     val promptVolume = session.promptVolume
     val autoPowerOff = session.autoPowerOff
+    val disconnectPowerOff = session.disconnectPowerOff
     val balance = session.balance
     val pairName = session.pairName
     val volume = session.volume
@@ -568,7 +573,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNoiseMode(mode: NoiseMode) = launch { session.setNoiseMode(mode) }
 
-    fun setAncScene(scene: AncScene) = launch { session.setAnc(NoiseCommands.forScene(scene)) }
+    fun setAncScene(scene: AncScene) = launch { session.setAncScene(scene) }
 
     fun setAncLevel(level: Int) {
         val clamped = level.coerceIn(0, 100)
@@ -598,7 +603,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setEqPreset(target: EqSettings, index: Int) {
         clearSavedAutoEq()
-        launch { session.setEqualizer(target.withPreset(index)) }
+        val name = reportedName.value ?: connectedDevice.value?.displayName
+        val curve = EqPanelPresets.curveFor(name, index)
+        // The newer parametric panels apply a preset only when its bands are sent with the
+        // index; the H3S kept the previous curve when only the index byte changed.
+        val setting = if (name.orEmpty().contains("h3s", ignoreCase = true) && curve != null) {
+            target.withCurve(index, curve)
+        } else {
+            target.withPreset(index)
+        }
+        launch { session.setEqualizer(setting) }
     }
 
     fun setEqMasterGain(target: EqSettings, centiDb: Int) {
@@ -731,6 +745,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun setSleepMode(enabled: Boolean) = launch { session.setSleepMode(enabled) }
     fun setAutoPowerOff(minutes: Int) = launch { session.setAutoPowerOff(minutes) }
+
+    /** Command 31: power-off delay after a disconnect (H3S: 5/10/30/60 min or off). */
+    fun setDisconnectPowerOff(minutes: Int) = launch { session.setDisconnectPowerOff(minutes) }
 
     // --- LED / case ---
 

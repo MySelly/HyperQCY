@@ -25,6 +25,7 @@ import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
 import dev.hyperqcy.protocol.ClassicEqualizer
+import dev.hyperqcy.protocol.DisconnectPowerOff
 import dev.hyperqcy.protocol.Compactness
 import dev.hyperqcy.protocol.EqCurveBand
 import dev.hyperqcy.protocol.EqPanelPresets
@@ -237,6 +238,7 @@ fun LazyListScope.SettingsNoisePage(
     onLevel: (Int) -> Unit,
     onMonitor: (Boolean) -> Unit,
     available: Boolean = false,
+    deviceName: String? = null,
 ) {
     if (noiseMode == null && anc == null && monitor == null && !available) {
         SettingsGroup(key = "noise-empty") { NotReportedRow() }
@@ -270,9 +272,12 @@ fun LazyListScope.SettingsNoisePage(
         (noiseMode == null && (anc != null || available))
     if (showAncSettings) {
         val current = anc ?: AncSetting(NoiseMode.ANC, level = 100)
+        // The scene list is model-specific: the H3S panel's "Outdoor" occupies the id the H3
+        // uses for "Indoor", and it has no "Noisy" scene at all.
+        val scenes = AncScene.scenesFor(deviceName)
+        val selectedScene = AncScene.fromSubScene(deviceName, current.subScene)
         SettingsGroup(key = "noise-scene", title = "Scene") {
-            val selectedScene = remember(current.subScene) { AncScene.fromSubScene(current.subScene) }
-            for (scene in AncScene.entries) {
+            for (scene in scenes) {
                 RadioButtonPreference(
                     title = scene.label,
                     selected = selectedScene == scene,
@@ -280,14 +285,19 @@ fun LazyListScope.SettingsNoisePage(
                 )
             }
         }
-        SettingsGroup(key = "noise-level", title = "Strength") {
-            CommitSliderPreference(
-                title = "Noise reduction",
-                value = current.level.toFloat(),
-                onCommit = { onLevel(it.toInt()) },
-                valueRange = 0f..100f,
-                valueText = { "${it.toInt()}" + if (anc == null) " (not reported)" else "" },
-            )
+        // H3S scenes take a 0..2 level and Adaptive/Anti-wind take none; other models keep
+        // the 0..100 percentage.
+        val levelMax = selectedScene?.let { AncScene.maxLevelFor(deviceName, it) } ?: 100
+        if (levelMax > 0) {
+            SettingsGroup(key = "noise-level", title = "Strength") {
+                CommitSliderPreference(
+                    title = "Noise reduction",
+                    value = current.level.coerceIn(0, levelMax).toFloat(),
+                    onCommit = { onLevel(it.toInt()) },
+                    valueRange = 0f..levelMax.toFloat(),
+                    valueText = { "${it.toInt()}" + if (anc == null) " (not reported)" else "" },
+                )
+            }
         }
     }
 
@@ -371,24 +381,25 @@ fun LazyListScope.SettingsSoundPage(
     }
 
     SettingsGroup(key = "sound-preset", title = "Equaliser") {
-        val presets = remember(active.index) {
-            val known = EqPreset.DEFAULT_PRESETS.map { it.name }
-            val current = EqPreset.fromIndex(active.index).name
+        // The H3S numbers its presets from 1 and lists four more than the older panels.
+        val modelPresets = remember(deviceName) { EqPreset.presetsFor(deviceName) }
+        val presets = remember(active.index, modelPresets) {
+            val known = modelPresets.map { it.name }
+            val current = EqPreset.fromIndex(deviceName, active.index).name
             if (current in known) known else known + current
         }
         val selectedIndex = remember(active.index, presets) {
-            val current = EqPreset.fromIndex(active.index).name
-            presets.indexOf(current).coerceAtLeast(0)
+            presets.indexOf(EqPreset.fromIndex(deviceName, active.index).name).coerceAtLeast(0)
         }
         OverlayDropdownPreference(
             items = presets,
             selectedIndex = selectedIndex,
             title = "Preset",
-            summary = EqPreset.fromIndex(active.index).name,
+            summary = EqPreset.fromIndex(deviceName, active.index).name,
             onSelectedIndexChange = { index ->
                 val name = presets.getOrNull(index) ?: return@OverlayDropdownPreference
-                val preset = EqPreset.DEFAULT_PRESETS.firstOrNull { it.name == name }
-                    ?: EqPreset.fromIndex(active.index)
+                val preset = modelPresets.firstOrNull { it.name == name }
+                    ?: EqPreset.fromIndex(deviceName, active.index)
                 onPreset(active, preset.index)
             },
         )
@@ -915,6 +926,14 @@ fun LazyListScope.SettingsSleepPage(
 
 private val MUSIC_MODE_LABELS = listOf("Standard", "Bass boost", "Treble boost")
 
+/**
+ * Music-mode values the H3S panel lists (cmd 46): 1 Music, 3 Game, 4 Film.
+ *
+ * The older A001 values 0/1/2 mean Standard/Bass/Treble; replaying them here made the H3S
+ * announce "music mode" for a Bass-boost tap and then read back as Treble boost.
+ */
+private val H3S_MUSIC_MODES = listOf(1 to "Music", 3 to "Game", 4 to "Film")
+
 /** How many raw values to offer for a panel-defined selector. */
 private const val DEVICE_MODE_VALUES = 5
 
@@ -949,6 +968,7 @@ fun LazyListScope.SettingsQualityPage(
     volumeLeft: Int?,
     volumeRight: Int?,
     volumeMax: Int?,
+    deviceName: String? = null,
     onLdac: (Boolean) -> Unit,
     onMultipoint: (Boolean) -> Unit,
     onWind: (Boolean) -> Unit,
@@ -1000,12 +1020,20 @@ fun LazyListScope.SettingsQualityPage(
     if (musicMode != null || spaceAudio != null || focusMode != null) {
         SettingsGroup(key = "quality-effects", title = "Sound effects") {
             if (musicMode != null) {
+                val choices = if (deviceName.orEmpty().lowercase().contains("h3s")) {
+                    H3S_MUSIC_MODES
+                } else {
+                    MUSIC_MODE_LABELS.mapIndexed { index, label -> index to label }
+                }
+                val selected = choices.indexOfFirst { it.first == musicMode }.coerceAtLeast(0)
                 OverlayDropdownPreference(
-                    items = MUSIC_MODE_LABELS,
-                    selectedIndex = musicMode.coerceIn(0, MUSIC_MODE_LABELS.lastIndex),
+                    items = choices.map { it.second },
+                    selectedIndex = selected,
                     title = "Music mode",
-                    summary = MUSIC_MODE_LABELS[musicMode.coerceIn(0, MUSIC_MODE_LABELS.lastIndex)],
-                    onSelectedIndexChange = onMusicMode,
+                    summary = choices.getOrNull(selected)?.second ?: "$musicMode",
+                    onSelectedIndexChange = { index ->
+                        choices.getOrNull(index)?.let { onMusicMode(it.first) }
+                    },
                 )
             }
             if (spaceAudio != null) {
@@ -1107,11 +1135,36 @@ private val AUTO_POWER_OFF_MINUTES = listOf(0xFFFF, 5, 10, 15, 30, 60)
 fun LazyListScope.SettingsPowerPage(
     autoPowerOffMinutes: Int?,
     onAutoPowerOff: (Int) -> Unit,
+    disconnectPowerOffMinutes: Int? = null,
+    onDisconnectPowerOff: (Int) -> Unit = {},
 ) {
-    if (autoPowerOffMinutes == null) {
+    if (autoPowerOffMinutes == null && disconnectPowerOffMinutes == null) {
         SettingsGroup(key = "power-empty") { NotReportedRow() }
         return
     }
+    if (disconnectPowerOffMinutes != null) {
+        // Command 31: the H3S panel names it "power off after disconnect" and offers these.
+        val minutes = disconnectPowerOffMinutes
+        val choices = listOf(
+            DisconnectPowerOff.OFF to "Off",
+            5 to "5 min",
+            10 to "10 min",
+            30 to "30 min",
+            60 to "60 min",
+        )
+        SettingsGroup(key = "power-disconnect", title = "Power off after disconnect") {
+            OverlayDropdownPreference(
+                items = choices.map { it.second },
+                selectedIndex = choices.indexOfFirst { it.first == minutes }.coerceAtLeast(0),
+                title = "Power off after disconnect",
+                summary = choices.firstOrNull { it.first == minutes }?.second ?: "$minutes min",
+                onSelectedIndexChange = { index ->
+                    choices.getOrNull(index)?.let { onDisconnectPowerOff(it.first) }
+                },
+            )
+        }
+    }
+    if (autoPowerOffMinutes == null) return
     SettingsGroup(key = "power-main", title = "Auto power off") {
         val selectedIndex = remember(autoPowerOffMinutes) {
             val never = autoPowerOffMinutes >= 0xFFFF || autoPowerOffMinutes <= 0
