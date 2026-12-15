@@ -212,9 +212,11 @@ the next connection.
 
 **Firmware probe.** **Device → Firmware probe** is a read-only diagnostic: it sends one state
 read per command id (`FE 01 <id>` on JieLi RCSP, the A001 read request otherwise), records the
-exact request and response frames, and writes a timestamped text report under the app's
-external files directory (`Android/data/dev.hyperqcy/files/`), which can be pulled with
-`adb pull` or shared from the page. It sends no payloads, so no id — including reset and
+exact request and response frames, and publishes a timestamped text report to
+**Downloads/HyperQCY/** through MediaStore, where any file manager, Windows over USB or the
+page's Share button can reach it (older builds stored reports under
+`Android/data/dev.hyperqcy/files/`, which remains read for comparisons). It sends no payloads,
+so no id — including reset and
 calibration ids — can change headset state. The default run covers every documented id; the
 thorough sweep covers 1–127 so an undocumented answer is still caught. The report separates
 three outcomes per id — *data* (the headset returned a value), *ack* (it answered with an empty

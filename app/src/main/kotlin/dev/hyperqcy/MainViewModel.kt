@@ -32,6 +32,8 @@ import dev.hyperqcy.diagnostics.buildProbeReport
 import dev.hyperqcy.diagnostics.commandProbeEntry
 import dev.hyperqcy.diagnostics.diffProbeReports
 import dev.hyperqcy.diagnostics.listProbeReports
+import dev.hyperqcy.diagnostics.probeReportName
+import dev.hyperqcy.diagnostics.readProbeReport
 import dev.hyperqcy.diagnostics.parseProbeReport
 import dev.hyperqcy.diagnostics.probeCommands
 import dev.hyperqcy.diagnostics.writeProbeReport
@@ -71,7 +73,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Date
 
 /** Spacing between firmware-probe reads; some firmware drops a burst of answers. */
@@ -913,7 +914,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _probe.update {
                     it.copy(
                         running = false,
-                        reportPath = file?.absolutePath,
+                        reportPath = file?.displayPath,
                         reportText = report,
                     )
                 }
@@ -935,10 +936,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * attribute type gets named: whatever moved belongs to that setting.
      */
     fun compareProbeReports(beforePath: String, afterPath: String) {
-        val beforeFile = File(beforePath)
-        val afterFile = File(afterPath)
-        val beforeText = runCatching { beforeFile.readText() }.getOrNull()
-        val afterText = runCatching { afterFile.readText() }.getOrNull()
+        val context = getApplication<Application>()
+        val beforeText = readProbeReport(context, beforePath)
+        val afterText = readProbeReport(context, afterPath)
         if (beforeText == null || afterText == null) {
             _probeDiff.value = null
             return
@@ -946,7 +946,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val before = parseProbeReport(beforeText)
         val after = parseProbeReport(afterText)
         _probeDiff.value = if (before != null && after != null) {
-            diffProbeReports(before, after, beforeFile.name, afterFile.name)
+            diffProbeReports(
+                before,
+                after,
+                probeReportName(beforePath),
+                probeReportName(afterPath),
+            )
         } else {
             null
         }
@@ -954,9 +959,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reloads the report list shown by the compare pickers. */
     fun refreshSavedProbeReports() {
-        val dir = getApplication<Application>().getExternalFilesDir(null)
-            ?: getApplication<Application>().filesDir
-        _savedProbeReports.value = listProbeReports(dir)
+        _savedProbeReports.value = listProbeReports(getApplication())
     }
 
     private fun updateProbeDiff(

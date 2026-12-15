@@ -213,9 +213,11 @@ sonraki bağlantı için korunur.
 
 **Yazılım taraması.** **Cihaz → Yazılım taraması** salt okunur bir tanılamadır: komut kimliği
 başına bir durum okuması gönderir (JieLi RCSP'de `FE 01 <id>`, yoksa A001 okuma isteği), istek ve
-yanıt çerçevelerini birebir kaydeder ve uygulamanın haricî dosya dizinine
-(`Android/data/dev.hyperqcy/files/`) zaman damgalı bir metin raporu yazar; rapor `adb pull` ile
-alınabilir veya sayfadan paylaşılabilir. Hiçbir yük göndermez, bu yüzden sıfırlama ve kalibrasyon
+yanıt çerçevelerini birebir kaydeder ve zaman damgalı bir metin raporunu MediaStore üzerinden
+**İndirilenler/HyperQCY/** klasörüne yayımlar; rapora her dosya yöneticisinden, USB ile Windows'tan
+veya sayfadaki Paylaş düğmesinden ulaşılabilir (eski sürümler `Android/data/dev.hyperqcy/files/`
+altına yazıyordu; karşılaştırma için o raporlar yine okunur). Hiçbir yük göndermez, bu yüzden
+sıfırlama ve kalibrasyon
 kimlikleri dahil hiçbir kimlik kulaklık durumunu değiştiremez. Varsayılan çalıştırma belgelenmiş her
 kimliği kapsar; derin tarama belgelenmemiş bir yanıtın da yakalanması için 1–127 aralığını kapsar.
 Rapor her kimlik için üç sonucu ayırır — *veri* (kulaklık bir değer döndürdü), *ack* (boş bir

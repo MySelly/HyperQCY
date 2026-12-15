@@ -1,6 +1,5 @@
 package dev.hyperqcy.diagnostics
 
-import java.io.File
 
 /** One probed item as it appears in a saved report. */
 data class ReportValue(
@@ -236,12 +235,3 @@ fun buildProbeDiffText(diff: ProbeDiff): String {
     return builder.toString()
 }
 
-/** Report files written by [writeProbeReport], newest first. */
-fun listProbeReports(dir: File, limit: Int = 20): List<SavedProbeReport> = runCatching {
-    dir.listFiles()
-        .orEmpty()
-        .filter { it.isFile && it.name.startsWith("firmware-probe-") && it.name.endsWith(".txt") }
-        .sortedByDescending { it.lastModified() }
-        .take(limit)
-        .map { SavedProbeReport(it.absolutePath, it.name, it.lastModified()) }
-}.getOrDefault(emptyList())

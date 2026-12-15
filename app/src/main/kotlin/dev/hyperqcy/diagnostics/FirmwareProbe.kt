@@ -1,6 +1,11 @@
 package dev.hyperqcy.diagnostics
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import dev.hyperqcy.bluetooth.CommandProbe
 import java.io.File
 import java.text.SimpleDateFormat
@@ -311,16 +316,127 @@ fun buildProbeReport(
     return builder.toString()
 }
 
+/** Where a probe report was saved: the Downloads-file URI plus a path a person can read. */
+data class ProbeReportFile(
+    val uri: Uri,
+    val name: String,
+    val displayPath: String,
+)
+
+/** Folder inside Downloads where reports are published. */
+const val PROBE_DOWNLOADS_FOLDER = "HyperQCY"
+
 /**
- * Writes the report under the app's external files directory so it can be pulled with
- * `adb pull` as well as shared from the UI; falls back to internal storage when the
- * external directory is unavailable.
+ * Publishes a report under `Download/HyperQCY/` through MediaStore.
+ *
+ * Android/data is hidden from most file managers and from Windows over USB, which made the
+ * reports awkward to reach. A Downloads entry is visible everywhere, needs no permission
+ * (the app owns the file it inserted), and is also reachable with `adb pull` from the
+ * public storage path. Falls back to the app's external files directory if MediaStore
+ * refuses the insert.
  */
-fun writeProbeReport(context: Context, text: String, startedAt: Date): File? {
+fun writeProbeReport(context: Context, text: String, startedAt: Date): ProbeReportFile? {
     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(startedAt)
+    val name = "firmware-probe-$stamp.txt"
+    val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$PROBE_DOWNLOADS_FOLDER"
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, name)
+        put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+        put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+        put(MediaStore.Downloads.IS_PENDING, 1)
+    }
+    val published = runCatching {
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return@runCatching null
+        val wrote = runCatching {
+            resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+        }.getOrDefault(false)
+        if (!wrote) {
+            runCatching { resolver.delete(uri, null, null) }
+            return@runCatching null
+        }
+        resolver.update(
+            uri,
+            ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+            null,
+            null,
+        )
+        ProbeReportFile(uri, name, "Download/$PROBE_DOWNLOADS_FOLDER/$name")
+    }.getOrNull()
+    if (published != null) return published
+
     val dir = context.getExternalFilesDir(null) ?: context.filesDir
     return runCatching {
         dir.mkdirs()
-        File(dir, "firmware-probe-$stamp.txt").apply { writeText(text) }
+        val file = File(dir, name).apply { writeText(text) }
+        ProbeReportFile(Uri.fromFile(file), name, file.absolutePath)
     }.getOrNull()
+}
+
+/** Reads a report saved by [writeProbeReport], from either MediaStore or a plain file path. */
+fun readProbeReport(context: Context, path: String): String? = runCatching {
+    val uri = Uri.parse(path)
+    if (uri.scheme == "content") {
+        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+    } else {
+        File(uri.path ?: path).readText()
+    }
+}.getOrNull()
+
+/** File name of a saved report path (content URI or file path). */
+fun probeReportName(path: String): String =
+    Uri.parse(path).lastPathSegment ?: File(path).name
+
+/**
+ * Reports written by [writeProbeReport], newest first.
+ *
+ * MediaStore owns the published copies; older reports saved by previous versions under the
+ * app's external files directory stay listed so they can still be compared.
+ */
+fun listProbeReports(context: Context, limit: Int = 20): List<SavedProbeReport> {
+    val reports = mutableListOf<SavedProbeReport>()
+    val projection = arrayOf(
+        MediaStore.Downloads._ID,
+        MediaStore.Downloads.DISPLAY_NAME,
+        MediaStore.Downloads.DATE_MODIFIED,
+    )
+    val selection = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND " +
+        "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+    runCatching {
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$PROBE_DOWNLOADS_FOLDER%", "firmware-probe-%.txt"),
+            "${MediaStore.Downloads.DATE_MODIFIED} DESC",
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val name = cursor.getString(1) ?: continue
+                val modified = cursor.getLong(2) * 1_000L
+                reports += SavedProbeReport(
+                    path = ContentUris.withAppendedId(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        id,
+                    ).toString(),
+                    name = name,
+                    modifiedMillis = modified,
+                )
+            }
+        }
+    }
+    val legacyDir = context.getExternalFilesDir(null)
+    runCatching {
+        legacyDir?.listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.name.startsWith("firmware-probe-") && it.name.endsWith(".txt") }
+            .forEach {
+                reports += SavedProbeReport(it.absolutePath, it.name, it.lastModified())
+            }
+    }
+    return reports
+        .sortedByDescending { it.modifiedMillis }
+        .distinctBy { it.name }
+        .take(limit)
 }
