@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyListState
 import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.i18n.UiLanguage
@@ -57,6 +58,7 @@ fun DemoModeScreen(
     onExit: () -> Unit,
 ) {
     val state = remember { DemoState() }
+    val pageListStates = remember { mutableMapOf<SettingsDestination, LazyListState>() }
     var nav by remember { mutableStateOf(SettingsNav().resetTo(SettingsDestination.DEVICE)) }
     val current = nav.current ?: SettingsDestination.DEVICE
     val isRoot = current == SettingsDestination.DEVICE
@@ -79,6 +81,7 @@ fun DemoModeScreen(
             title = destination.title,
             onBack = if (isRoot) onExit else ({ nav = nav.pop() }),
             subtitle = if (isRoot) "Demo · sample data" else "",
+            listState = pageListStates.getOrPut(destination) { LazyListState() },
         ) {
             when (destination) {
                 SettingsDestination.DEVICE -> deviceHomeContent(

@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -263,8 +264,11 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     // Recompose only when the drag starts or ends; the progress itself stays in the
     // graphicsLayer lambdas so the page does not recompose on every gesture frame.
     val dragging by remember { derivedStateOf { backOffset.value > 0f } }
+    // Scroll positions survive leaving a page and coming back to it.
+    val pageListStates = remember { mutableMapOf<SettingsDestination, LazyListState>() }
     val renderDestination: @Composable (SettingsDestination) -> Unit = { destination ->
         val pageIsRoot = destination == SettingsDestination.DEVICE
+        val listState = pageListStates.getOrPut(destination) { LazyListState() }
         SettingsPageScaffold(
             title = destination.title,
             onBack = if (pageIsRoot) viewModel::disconnect else ({ nav = nav.pop() }),
@@ -283,6 +287,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
             },
+            listState = listState,
         ) {
             if (error != null) {
                 val errorMessage = error
