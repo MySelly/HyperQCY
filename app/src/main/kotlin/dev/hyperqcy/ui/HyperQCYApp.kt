@@ -3,6 +3,9 @@ package dev.hyperqcy.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -21,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,8 +87,10 @@ import dev.hyperqcy.ui.pages.SettingsWearPage
 import dev.hyperqcy.ui.pages.deviceHomeContent
 import com.zeroui.kit.motion.LocalReducedMotion
 import com.zeroui.kit.navigation.PageTransition
+import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.IconButton
+import dev.hyperqcy.designsystem.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -272,12 +279,22 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
         SettingsPageScaffold(
             title = destination.title,
             onBack = if (pageIsRoot) viewModel::disconnect else ({ nav = nav.pop() }),
-            subtitle = when {
-                busy -> "Applying…"
-                destination == SettingsDestination.DEVICE -> deviceName
-                else -> ""
-            },
+            subtitle = if (destination == SettingsDestination.DEVICE) deviceName else "",
             actions = {
+                // Kept out of the subtitle slot: the bar changes height when a subtitle
+                // appears and vanishes, which pushed the page content around.
+                AnimatedVisibility(
+                    visible = busy,
+                    enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
+                    exit = fadeOut(tween(200)) + shrinkHorizontally(tween(200)),
+                ) {
+                    Text(
+                        text = "Applying…",
+                        style = ZeroTheme.typography.caption,
+                        color = ZeroTheme.colors.contentMuted,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
                 if (pageIsRoot) {
                     IconButton(onClick = viewModel::refresh, enabled = !busy) {
                         Icon(
