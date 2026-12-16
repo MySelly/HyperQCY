@@ -20,7 +20,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -55,45 +57,66 @@ fun BatterySummary(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 16.dp),
+            .padding(horizontal = 4.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = deviceName,
-            style = MiuixTheme.textStyles.title1,
-            color = MiuixTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (subtitle != null) {
-            Spacer(modifier = Modifier.height(6.dp))
+        // Name, connection type and charge readout share one line so the card stays compact.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.body2,
+                text = deviceName,
+                style = MiuixTheme.textStyles.title1,
+                color = MiuixTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = if (cells.isEmpty()) "Connecting…" else batterySummaryText(cells),
+                style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
             )
         }
-        Spacer(modifier = Modifier.height(24.dp))
-        if (cells.isEmpty()) {
-            Text(
-                text = "Connecting…",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        } else if (cells.size == 1) {
-            BatteryCellBar(cell = cells.first())
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-            ) {
-                for (cell in cells) {
-                    BatteryCellBar(cell = cell)
+        Spacer(modifier = Modifier.height(18.dp))
+        if (cells.isNotEmpty()) {
+            if (cells.size == 1) {
+                BatteryCellBar(cell = cells.first())
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                ) {
+                    for (cell in cells) {
+                        BatteryCellBar(cell = cell)
+                    }
                 }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
+
+/** Compact "78% · 64%" readout for the header row; a bolt marks a charging cell. */
+private fun batterySummaryText(cells: List<BatteryCell>): String =
+    cells.joinToString(" · ") { cell ->
+        val percent = cell.percent.coerceIn(0, 100)
+        if (cell.charging) "$percent% ⚡" else "$percent%"
+    }
 
 @Composable
 private fun BatteryCellBar(cell: BatteryCell) {
@@ -121,17 +144,6 @@ private fun BatteryCellBar(cell: BatteryCell) {
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        // Both lines share the bar's width and are centred inside it. Without the explicit
-        // width the shorter caption (the percentage) centres on its own intrinsic width while
-        // the longer label starts at the left edge, so "Battery" sat down and to the left of
-        // the number above it.
-        Text(
-            text = if (cell.charging) "$clamped% ⚡" else "$clamped%",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(72.dp),
-        )
         Text(
             text = cell.label,
             style = MiuixTheme.textStyles.footnote1,
