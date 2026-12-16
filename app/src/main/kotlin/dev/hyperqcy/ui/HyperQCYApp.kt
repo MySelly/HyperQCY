@@ -549,7 +549,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                         firmwareLeft = firmwareVersion?.leftString,
                         firmwareRight = firmwareVersion?.rightString,
                         onPairName = viewModel::setPairName,
-                        onSyncClock = viewModel::syncClock,
                         onResetDefault = viewModel::resetDefault,
                         onClearPairing = viewModel::clearPairing,
                         onFactoryReset = viewModel::factoryReset,

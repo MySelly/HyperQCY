@@ -751,7 +751,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- more ---
 
     fun setPairName(name: String) = launch { session.setPairName(name) }
-    fun syncClock() = launch { session.syncClock() }
     fun resetDefault() = launch { session.resetDefault() }
     fun clearPairing() = launch { session.clearPairing() }
     fun factoryReset() = launch { session.factoryReset() }

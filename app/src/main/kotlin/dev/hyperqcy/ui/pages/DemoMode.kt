@@ -377,7 +377,6 @@ fun DemoModeScreen(
                     firmwareLeft = DEMO_FIRMWARE.leftString,
                     firmwareRight = DEMO_FIRMWARE.rightString,
                     onPairName = { state.pairName = it },
-                    onSyncClock = {},
                     onResetDefault = {},
                     onClearPairing = {},
                     onFactoryReset = {},

@@ -541,15 +541,12 @@ fun LazyListScope.SettingsSoundPage(
 
     if (active.bands.isNotEmpty()) {
         SettingsGroup(key = "sound-bands", title = "Frequency bands") {
-            active.bands.forEachIndexed { index, band ->
-                CommitSliderPreference(
-                    title = "${band.frequencyHz} Hz",
-                    value = band.gainCentiDb / 100f,
-                    onCommit = { onBand(active, index, (it * 100).toInt()) },
-                    valueRange = -12.7f..12.7f,
-                    valueText = { "%.1f dB".format(it) },
-                )
-            }
+            EqBandsBoard(
+                bands = active.bands.map { EqBandValue(it.frequencyHz, it.gainCentiDb / 100f) },
+                range = -12.7f..12.7f,
+                step = 0.1f,
+                onCommit = { index, db -> onBand(active, index, (db * 100).toInt()) },
+            )
         }
     }
 
@@ -695,23 +692,23 @@ private fun LazyListScope.classicEqualizerSection(
                 enabled = false,
             )
         }
-        ClassicEqualizer.BAND_FREQUENCIES_HZ.forEachIndexed { index, hz ->
-            val gain = displayGains[index]
-            CommitSliderPreference(
-                title = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz",
-                value = gain.toFloat(),
-                onCommit = { onBand(
+        EqBandsBoard(
+            bands = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
+                EqBandValue(hz, displayGains[index].toFloat())
+            },
+            range = -ClassicEqualizer.GAIN_LIMIT_DB.toFloat()..ClassicEqualizer.GAIN_LIMIT_DB.toFloat(),
+            step = 1f,
+            onCommit = { index, db ->
+                onBand(
                     index,
-                    it.toInt().coerceIn(
+                    db.roundToInt().coerceIn(
                         -ClassicEqualizer.GAIN_LIMIT_DB,
                         ClassicEqualizer.GAIN_LIMIT_DB,
                     ),
                     displayGains,
-                ) },
-                valueRange = -ClassicEqualizer.GAIN_LIMIT_DB.toFloat()..ClassicEqualizer.GAIN_LIMIT_DB.toFloat(),
-                valueText = { "${it.toInt()} dB" },
-            )
-        }
+                )
+            },
+        )
     }
 
     SettingsGroup(key = "sound-reset") {
@@ -1367,18 +1364,12 @@ fun LazyListScope.SettingsMorePage(
     firmwareLeft: String?,
     firmwareRight: String?,
     onPairName: (String) -> Unit,
-    onSyncClock: () -> Unit,
     onResetDefault: () -> Unit,
     onClearPairing: () -> Unit,
     onFactoryReset: () -> Unit,
 ) {
     SettingsGroup(key = "more-identity", title = "Identity") {
         PairNameEditorRow(currentName = pairName, onCommit = onPairName)
-        ArrowPreference(
-            title = "Sync clock",
-            summary = "Send the current time to the headset",
-            onClick = onSyncClock,
-        )
         ArrowPreference(
             title = "Firmware",
             summary = listOfNotNull(firmwareLeft, firmwareRight)
