@@ -652,6 +652,12 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "No endpoints" to "Uç nokta yok",
     "Access granted" to "Erişim verildi",
     "Access request was denied" to "Erişim isteği reddedildi",
+    "Volume up" to "Ses yükselt",
+    "Volume down" to "Ses kıs",
+    "Multi-function · Single tap" to "Çok işlevli · Tek tıklama",
+    "Multi-function · Double tap" to "Çok işlevli · Çift tıklama",
+    "Multi-function · Triple tap" to "Çok işlevli · Üç kez tıklama",
+    "Multi-function · Quadruple tap" to "Çok işlevli · Dört kez tıklama",
     // --- appearance ---
     "Theme" to "Tema",
     "Appearance mode" to "Görünüm modu",

@@ -805,9 +805,12 @@ fun LazyListScope.SettingsTouchPage(
             title = if (useButtonIds) "Buttons" else "Gestures",
         ) {
             val panelActions = remember(deviceName) { TouchAction.panelActions(deviceName) }
-            for ((keyId, wireAction) in actions.toSortedMap()) {
+            val visibleActions = remember(actions, deviceName, useButtonIds) {
+                actions.filterKeys { keyId -> isVisibleTouchKey(keyId, deviceName, useButtonIds) }
+            }
+            for ((keyId, wireAction) in visibleActions.toSortedMap()) {
                 val current = TouchAction.fromWire(wireAction) ?: TouchAction.NONE
-                val label = touchKeyLabel(keyId, useButtonIds)
+                val label = touchKeyLabel(keyId, useButtonIds, deviceName)
                 // The panel's list, plus whatever the headset actually reported even if the
                 // panel does not offer it — the reported state must stay selectable.
                 val choices = remember(deviceName, current) {
@@ -849,9 +852,19 @@ fun LazyListScope.SettingsTouchPage(
  * byte is the button position on that side. [useButtonIds] forces button labels for models
  * known to be over-ear even if a firmware reuses the small ids.
  */
-private fun touchKeyLabel(keyId: Int, useButtonIds: Boolean): String {
+private fun touchKeyLabel(keyId: Int, useButtonIds: Boolean, deviceName: String?): String {
     if (!useButtonIds) {
         TouchGesture.entries.firstOrNull { it.wireId == keyId }?.let { return it.label }
+    }
+    if (useButtonIds && deviceName.orEmpty().contains("h3s", ignoreCase = true)) {
+        when (keyId) {
+            769 -> return "Volume down"
+            1281 -> return "Volume up"
+            1793 -> return "Multi-function · Single tap"
+            1794 -> return "Multi-function · Double tap"
+            1795 -> return "Multi-function · Triple tap"
+            1796 -> return "Multi-function · Quadruple tap"
+        }
     }
     val side = (keyId shr 8) and 0xFF
     val key = keyId and 0xFF
@@ -869,6 +882,32 @@ private fun touchKeyLabel(keyId: Int, useButtonIds: Boolean): String {
             "Button (side $side, key $key)"
         }
     }
+}
+
+/**
+ * The physical button and gesture slots the connected model actually has.
+ *
+ * Both the H3 family and the older JieLi firmware report placeholder entries in the button
+ * map for slots that have no physical control (and earbud maps can carry ids outside the
+ * standard gesture table). Showing every raw map entry invented buttons the headset does
+ * not have, so the page filters to the model's real controls:
+ *
+ * * H3S: the panel lists three physical controls — Volume + (1281), Volume − (769) and the
+ *   multi-function button (1793 single, 1794 double, 1795 triple, 1796 quadruple).
+ * * Other over-ear H3 firmware: only the side ids the H3 panel uses (3, 5, 7, 9).
+ * * Earbuds: the standard gesture ids the app has labels for.
+ */
+private fun isVisibleTouchKey(keyId: Int, deviceName: String?, useButtonIds: Boolean): Boolean {
+    if (!useButtonIds) {
+        return TouchGesture.entries.any { it.wireId == keyId }
+    }
+    if (deviceName.orEmpty().contains("h3s", ignoreCase = true)) {
+        return keyId == 769 || keyId == 1281 || keyId in 1793..1796
+    }
+    val side = (keyId shr 8) and 0xFF
+    val key = keyId and 0xFF
+    if (side !in setOf(3, 5, 7, 9)) return false
+    return key in 1..5 || key in 0x81..0x85
 }
 
 // ---------------------------------------------------------------------------
