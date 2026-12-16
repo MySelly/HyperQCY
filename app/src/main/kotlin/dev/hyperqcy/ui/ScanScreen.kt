@@ -42,6 +42,7 @@ fun ScanScreen(
     onDismissError: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenDemo: () -> Unit,
+    onOpenUsbProbe: () -> Unit,
 ) {
     val bonded = devices.filter { it.isBonded }
     val nearby = devices.filterNot { it.isBonded }
@@ -96,6 +97,19 @@ fun ScanScreen(
                         title = "Demo mode",
                         summary = "Explore the interface with sample data, no headset needed",
                         onClick = onOpenDemo,
+                    )
+                }
+            }
+
+            item(key = "usb-title") {
+                SmallTitle(text = "Diagnostics")
+            }
+            item(key = "usb-card") {
+                Card(insideMargin = PaddingValues(0.dp)) {
+                    ArrowPreference(
+                        title = "USB probe",
+                        summary = "Inspect USB interfaces of a cabled headset",
+                        onClick = onOpenUsbProbe,
                     )
                 }
             }

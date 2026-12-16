@@ -33,6 +33,7 @@ enum class SettingsDestination(val title: String) {
     ABOUT("About"),
     APPEARANCE("Appearance"),
     FIRMWARE("Firmware probe"),
+    USB_PROBE("USB probe"),
 }
 
 /** Back stack of settings pages; the last entry is what is on screen. */

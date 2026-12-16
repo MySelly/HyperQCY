@@ -83,6 +83,7 @@ import dev.hyperqcy.ui.pages.SettingsSleepPage
 import dev.hyperqcy.ui.pages.SettingsSoundPage
 import dev.hyperqcy.ui.pages.SettingsTouchPage
 import dev.hyperqcy.ui.pages.SettingsTouchCheckPage
+import dev.hyperqcy.ui.pages.SettingsUsbProbePage
 import dev.hyperqcy.ui.pages.SettingsWearPage
 import dev.hyperqcy.ui.pages.deviceHomeContent
 import com.zeroui.kit.motion.LocalReducedMotion
@@ -200,7 +201,11 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     if (connected == null) {
         var showAppearance by remember { mutableStateOf(false) }
         var showDemo by remember { mutableStateOf(false) }
-        BackHandler(enabled = showAppearance && !showDemo) { showAppearance = false }
+        var showUsbProbe by remember { mutableStateOf(false) }
+        BackHandler(enabled = (showAppearance || showUsbProbe) && !showDemo) {
+            showAppearance = false
+            showUsbProbe = false
+        }
         when {
             showDemo -> DemoModeScreen(
                 appearance = appearance,
@@ -215,6 +220,12 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
             ) {
                 SettingsAppearancePage(settings = appearance, onChange = viewModel::setAppearance)
             }
+            showUsbProbe -> SettingsPageScaffold(
+                title = SettingsDestination.USB_PROBE.title,
+                onBack = { showUsbProbe = false },
+            ) {
+                SettingsUsbProbePage()
+            }
             else -> ScanScreen(
                 devices = devices,
                 scanning = scanning,
@@ -228,6 +239,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 onDismissError = viewModel::clearError,
                 onOpenAppearance = { showAppearance = true },
                 onOpenDemo = { showDemo = true },
+                onOpenUsbProbe = { showUsbProbe = true },
             )
         }
         return
@@ -613,6 +625,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onCompare = viewModel::compareProbeReports,
                     onRefreshReports = viewModel::refreshSavedProbeReports,
                 )
+
+                SettingsDestination.USB_PROBE -> SettingsUsbProbePage()
             }
         }
     }

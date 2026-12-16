@@ -140,6 +140,11 @@ fun LazyListScope.deviceHomeContent(
             onClick = { onOpen(SettingsDestination.FIRMWARE) },
         )
         ArrowPreference(
+            title = "USB probe",
+            summary = "Inspect USB interfaces of a cabled headset",
+            onClick = { onOpen(SettingsDestination.USB_PROBE) },
+        )
+        ArrowPreference(
             title = "About",
             summary = "Version, licence, credits",
             onClick = { onOpen(SettingsDestination.ABOUT) },

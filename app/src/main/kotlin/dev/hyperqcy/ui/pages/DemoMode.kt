@@ -404,6 +404,8 @@ fun DemoModeScreen(
                     onCompare = { _, _ -> },
                     onRefreshReports = {},
                 )
+
+                SettingsDestination.USB_PROBE -> SettingsUsbProbePage()
             }
         }
     }
