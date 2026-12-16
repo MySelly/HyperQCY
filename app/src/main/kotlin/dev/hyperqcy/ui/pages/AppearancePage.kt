@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.zeroui.kit.components.HighRefreshRate
-import com.zeroui.kit.components.rememberSupportedRefreshRates
 import com.zeroui.kit.motion.LocalReducedMotion
 import com.zeroui.kit.navigation.PageTransition
 import com.zeroui.kit.theme.DarkMode
@@ -45,6 +44,7 @@ import com.zeroui.kit.theme.PaletteStyle
 import com.zeroui.kit.theme.TopBarStyle
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.AppearanceCode
+import dev.hyperqcy.rememberSupportedRefreshRates
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.Button
