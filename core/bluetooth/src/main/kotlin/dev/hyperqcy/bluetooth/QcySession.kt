@@ -1468,6 +1468,12 @@ class QcySession(context: Context) {
             link.packets.collect { packet -> handleJieLiPacket(packet) }
         }
 
+        // Old JieLi firmware (the T13 ANC) ACKs custom reads empty, so the music-mode read
+        // added to refresh() never answers. Start the selector at the A001 default (0 =
+        // Standard) so the control is present and writes still reach the headset.
+        if (!h3 && newJieLi != true) {
+            _musicMode.value = 0
+        }
         link.start()
         Log.i(TAG, "connected to $address via JieLi RCSP (h3=$h3, new firmware = $newJieLi)")
     }
@@ -1548,6 +1554,7 @@ class QcySession(context: Context) {
         state.battery?.let(::publishBattery)
         state.touchSettings?.let { _touchSettings.value = it }
         state.balance?.let { _balance.value = Balance(it) }
+        state.gameMode?.let { _gameMode.value = it }
         state.noise?.let { noise ->
             val mode = noise.noiseMode
             _noiseMode.value = mode

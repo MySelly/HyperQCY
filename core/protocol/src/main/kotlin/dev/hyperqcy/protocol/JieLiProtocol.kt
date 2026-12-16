@@ -196,6 +196,13 @@ data class AdvState(
      */
     val balance: Int? = null,
     /**
+     * Low-latency game mode, decoded from attribute 5 on old JieLi firmware (1 off, 2 on).
+     *
+     * The T13 ANC probe reported `5=02`; custom command 9 is ACKed empty on that unit, so
+     * this attribute is the only state report it gives for the feature.
+     */
+    val gameMode: Boolean? = null,
+    /**
      * Every attribute in the report, including the ones this app does not decode yet.
      *
      * Kept for the firmware probe: an ADV-era headset reports most of its state here, and an
@@ -210,6 +217,9 @@ object JieLiAdvInfo {
     const val TYPE_DEVICE_NAME = 1
     const val TYPE_NOISE_MODE = 11
     const val TYPE_TOUCH_SETTINGS = 2
+
+    /** Old JieLi firmware game mode: 1 off, 2 on (see [JieLiLink.setGameMode]). */
+    const val TYPE_GAME_MODE = 5
 
     /** Stereo balance percentage, 50 centred (see [Balance]). */
     const val TYPE_BALANCE = 12
@@ -233,6 +243,7 @@ object JieLiAdvInfo {
         var touch: TouchSettings? = null
         var name: String? = null
         var balance: Int? = null
+        var gameMode: Boolean? = null
         val attributes = LinkedHashMap<Int, ByteArray>()
         var index = 0
         while (index + 2 <= payload.size) {
@@ -254,10 +265,15 @@ object JieLiAdvInfo {
                 TYPE_BALANCE -> balance = value.firstOrNull()
                     ?.let { it.toInt() and 0xFF }
                     ?.takeIf { it in 0..100 }
+                TYPE_GAME_MODE -> gameMode = when (value.firstOrNull()?.toInt()?.and(0xFF)) {
+                    1 -> false
+                    2 -> true
+                    else -> null
+                }
             }
             index = valueEnd
         }
-        return AdvState(battery, noise, touch, name, balance, attributes)
+        return AdvState(battery, noise, touch, name, balance, gameMode, attributes)
     }
 
     /**

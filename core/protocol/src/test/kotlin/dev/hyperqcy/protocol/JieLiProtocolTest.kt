@@ -99,6 +99,18 @@ class JieLiProtocolTest {
     }
 
     @Test
+    fun `adv parse decodes the game mode attribute`() {
+        // T13 ANC probe: len 2, type 5, value 0x02 = on; 0x01 is off.
+        val on = JieLiAdvInfo.parse(byteArrayOf(2, 5, 2))
+        val off = JieLiAdvInfo.parse(byteArrayOf(2, 5, 1))
+        val unknown = JieLiAdvInfo.parse(byteArrayOf(2, 5, 3))
+
+        assertEquals(true, on.gameMode)
+        assertEquals(false, off.gameMode)
+        assertNull(unknown.gameMode)
+    }
+
+    @Test
     fun `adv parse decodes the balance attribute`() {
         // H3S probe 2026-12-15: len 2, type 12, value 0x32 (50 = centre).
         val payload = byteArrayOf(2, 12, 50) + byteArrayOf(2, 99, 7)

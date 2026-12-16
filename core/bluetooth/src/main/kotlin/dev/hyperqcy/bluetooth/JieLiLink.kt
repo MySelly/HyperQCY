@@ -156,6 +156,9 @@ class JieLiLink(
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.batteryRequest()))
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.ancRequest()))
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.KEY_FUNCTION)))
+            // A T13 ANC ACKs every custom read empty; units that do answer still override the
+            // optimistic default the session sets for old firmware.
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.MUSIC_MODE)))
             return
         }
 
