@@ -59,6 +59,19 @@ data class ClassicEqualizer(
         )
     }
 
+    /**
+     * Shifts every band by [deltaDb], clamped to ±[limitDb], and promotes the curve to
+     * [MODE_CUSTOM]. The SDK equaliser has no master-gain field, so the app's master-gain
+     * slider offsets all bands together and writes the result as the user curve.
+     */
+    fun withMasterGain(deltaDb: Int, limitDb: Int = GAIN_LIMIT_DB): ClassicEqualizer {
+        val limit = limitDb.coerceAtLeast(0)
+        return copy(
+            mode = MODE_CUSTOM,
+            gains = gains.map { (it + deltaDb).coerceIn(-limit, limit) },
+        )
+    }
+
     /** The payload a preset selection sends: the index plus the filler gains. */
     fun presetSelection(index: Int): ClassicEqualizer =
         ClassicEqualizer(index and 0xFF, List(BAND_COUNT) { PRESET_GAIN_FILL })

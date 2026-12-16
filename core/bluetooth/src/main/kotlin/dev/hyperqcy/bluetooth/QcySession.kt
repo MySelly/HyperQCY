@@ -15,6 +15,7 @@ import dev.hyperqcy.protocol.DisconnectPowerOff
 import dev.hyperqcy.protocol.BatteryStatus
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.Compactness
+import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.FirmwareVersion
 import dev.hyperqcy.protocol.GameConfig
@@ -68,6 +69,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Thrown when a connected headset exposes neither the A001 nor the JieLi service. */
@@ -168,6 +170,14 @@ class QcySession(context: Context) {
      */
     private val _classicEq = MutableStateFlow<ClassicEqualizer?>(null)
     val classicEq: StateFlow<ClassicEqualizer?> = _classicEq.asStateFlow()
+
+    /**
+     * Master-gain offset (dB) applied to the SDK graphic equaliser by offsetting all ten
+     * bands, since that equaliser's wire format has no master-gain field. Local to the
+     * session and reset whenever a preset or whole curve replaces the bands.
+     */
+    private val _classicMasterGain = MutableStateFlow(0)
+    val classicMasterGain: StateFlow<Int> = _classicMasterGain.asStateFlow()
 
     private val _touchSettings = MutableStateFlow<TouchSettings?>(null)
     val touchSettings: StateFlow<TouchSettings?> = _touchSettings.asStateFlow()
@@ -847,6 +857,7 @@ class QcySession(context: Context) {
      * with every band filled with [ClassicEqualizer.PRESET_GAIN_FILL].
      */
     suspend fun setClassicEqPreset(index: Int) {
+        _classicMasterGain.value = 0
         val current = _classicEq.value
         val custom = (index and 0xFF) == ClassicEqualizer.MODE_CUSTOM
         // Mode -1 means "user curve": without a known curve, write a flat one rather than the
@@ -878,6 +889,43 @@ class QcySession(context: Context) {
         writeClassicEq(curve.withBandGain(index, gainDb))
     }
 
+    /**
+     * Moves the classic equaliser's band-clamped gain in dB by applying the difference from
+     * the last offset to every band. A preset selection starts from the panel's curve; the
+     * write switches to the custom curve because the SDK has no separate gain field.
+     */
+    suspend fun setClassicEqMasterGain(offsetDb: Int) {
+        val limit = classicGainLimit()
+        val target = offsetDb.coerceIn(-limit, limit)
+        val delta = target - _classicMasterGain.value
+        if (delta == 0) {
+            _classicMasterGain.value = target
+            return
+        }
+        val current = _classicEq.value
+        val base = current?.takeUnless { it.isPresetFill }?.gains
+            ?: EqPanelPresets.curveFor(_reportedName.value, current?.mode ?: ClassicEqualizer.MODE_CUSTOM)
+                ?.bands
+                ?.take(ClassicEqualizer.BAND_COUNT)
+                ?.map { it.gainDb.roundToInt() }
+                ?.takeIf { it.size == ClassicEqualizer.BAND_COUNT }
+            ?: List(ClassicEqualizer.BAND_COUNT) { 0 }
+        val bounded = base.map { it.coerceIn(-limit, limit) }
+        val curve = ClassicEqualizer(ClassicEqualizer.MODE_CUSTOM, bounded)
+            .withMasterGain(delta, limit)
+        _classicMasterGain.value = target
+        writeClassicEq(curve)
+    }
+
+    private fun classicGainLimit(): Int =
+        if (deviceKey.contains("t13", ignoreCase = true) ||
+            _reportedName.value?.contains("t13", ignoreCase = true) == true
+        ) {
+            6
+        } else {
+            ClassicEqualizer.GAIN_LIMIT_DB
+        }
+
     /** Re-reads the SDK equaliser (opcode 7). JieLi only. */
     suspend fun requestClassicEq() {
         if (_transport.value == Transport.JIELI) jieLi?.requestClassicEq()
@@ -895,11 +943,13 @@ class QcySession(context: Context) {
             )
         }
         val gains = gainsDb.map { it.coerceIn(-ClassicEqualizer.GAIN_LIMIT_DB, ClassicEqualizer.GAIN_LIMIT_DB) }
+        _classicMasterGain.value = 0
         writeClassicEq(ClassicEqualizer(ClassicEqualizer.MODE_CUSTOM, gains))
     }
 
     /** Writes the flat user curve, which is what the vendor "reset" button does. */
     suspend fun resetClassicEq() {
+        _classicMasterGain.value = 0
         writeClassicEq(ClassicEqualizer.flat())
     }
 
@@ -1808,6 +1858,7 @@ class QcySession(context: Context) {
         _equalizerLeft.value = null
         _equalizerRight.value = null
         _classicEq.value = null
+        _classicMasterGain.value = 0
         _touchSettings.value = null
         _gameMode.value = null
         _gameConfig.value = null

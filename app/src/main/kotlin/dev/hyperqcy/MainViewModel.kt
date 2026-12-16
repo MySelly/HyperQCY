@@ -153,6 +153,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Ten-band SDK equaliser, for models whose panel has no parametric EQ (e.g. T13 ANC). */
     val classicEq = session.classicEq
+    val classicMasterGain = session.classicMasterGain
     val touchSettings = session.touchSettings
     val gameMode = session.gameMode
     val gameConfig = session.gameConfig
@@ -653,6 +654,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetClassicEq() {
         clearSavedAutoEq()
         launch { session.resetClassicEq() }
+    }
+
+    fun setClassicEqMasterGain(offsetDb: Int) {
+        clearSavedAutoEq()
+        launch { session.setClassicEqMasterGain(offsetDb) }
     }
 
     fun requestClassicEq() = launch { session.requestClassicEq() }
