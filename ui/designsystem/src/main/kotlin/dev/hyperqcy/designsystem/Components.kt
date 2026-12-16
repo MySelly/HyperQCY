@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -20,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.zeroui.kit.components.ArrowPreference as KitArrowPreference
 import com.zeroui.kit.components.BackButton as KitBackButton
 import com.zeroui.kit.glass.BlurredTopBar
+import com.zeroui.kit.glass.LiquidSlider
+import com.zeroui.kit.glass.LocalLiquidIntensity
+import com.zeroui.kit.glass.isLiquidEnabled
 import com.zeroui.kit.glass.rememberTopBarBackdrop
 import com.zeroui.kit.glass.topBarBlurSource
 import com.zeroui.kit.glass.topBarColor
@@ -168,14 +173,27 @@ fun SliderPreference(
             }
         },
         bottomAction = {
-            KitSlider(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                valueRange = valueRange,
-                onValueChangeFinished = onValueChangeFinished,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (isLiquidEnabled() && enabled) {
+                val currentValue = rememberUpdatedState(value)
+                val valueProvider = remember { { currentValue.value } }
+                LiquidSlider(
+                    value = valueProvider,
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    valueRange = valueRange,
+                    intensity = LocalLiquidIntensity.current,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                KitSlider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    valueRange = valueRange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         },
     )
 }
