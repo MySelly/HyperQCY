@@ -51,23 +51,34 @@ fun LazyListScope.SettingsUsbProbePage() {
 @Composable
 private fun UsbProbeContent() {
     val context = LocalContext.current
-    val usbManager = remember(context) { context.getSystemService(UsbManager::class.java) }
+    val usbManager = remember(context) {
+        runCatching { context.getSystemService(UsbManager::class.java) }.getOrNull()
+    }
     val permissionAction = remember(context) { "${context.packageName}.USB_PERMISSION" }
     var tick by remember { mutableStateOf(0) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     val devices = remember(tick) {
-        usbManager?.deviceList?.values?.sortedBy { it.deviceName }.orEmpty()
+        runCatching {
+            usbManager?.deviceList?.values?.sortedBy { it.deviceName }.orEmpty()
+        }.getOrElse {
+            statusMessage = "Could not read USB devices"
+            emptyList()
+        }
     }
     val granted = remember(tick, devices) {
-        devices.filter { usbManager?.hasPermission(it) == true }.map { it.deviceName }.toSet()
+        devices.filter { device ->
+            runCatching { usbManager?.hasPermission(device) == true }.getOrDefault(false)
+        }.map { it.deviceName }.toSet()
     }
     val pendingIntent = remember(context, permissionAction) {
-        PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(permissionAction).setPackage(context.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
+        runCatching {
+            PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(permissionAction).setPackage(context.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+        }.getOrNull()
     }
 
     DisposableEffect(context, permissionAction) {
@@ -90,8 +101,12 @@ private fun UsbProbeContent() {
                 }
             }
         }
-        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
+        val registered = runCatching {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+        onDispose {
+            if (registered) runCatching { context.unregisterReceiver(receiver) }
+        }
     }
 
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
@@ -140,9 +155,9 @@ private fun UsbProbeContent() {
                         label = "Device",
                         value = "${hex4(device.vendorId)}:${hex4(device.productId)} · ${device.deviceName}",
                     )
-                    DescriptorRow("Manufacturer", device.manufacturerName ?: "—")
-                    DescriptorRow("Product", device.productName ?: "—")
-                    DescriptorRow("Serial", device.serialNumber ?: "—")
+                    DescriptorRow("Manufacturer", device.safeName("manufacturerName"))
+                    DescriptorRow("Product", device.safeName("productName"))
+                    DescriptorRow("Serial", device.safeName("serialNumber"))
                     DescriptorRow(
                         "Device class",
                         "${usbClassLabel(device.deviceClass)} (${hex2(device.deviceClass)})",
@@ -152,10 +167,25 @@ private fun UsbProbeContent() {
                         "Access",
                         if (device.deviceName in granted) "Granted" else "Not granted",
                     )
-                    DescriptorRow("Interfaces", device.interfaceCount.toString())
+                    DescriptorRow(
+                        "Interfaces",
+                        runCatching { device.interfaceCount }.getOrDefault(0).toString(),
+                    )
                     if (device.deviceName !in granted) {
                         Button(
-                            onClick = { usbManager?.requestPermission(device, pendingIntent) },
+                            onClick = {
+                                val intent = pendingIntent
+                                if (usbManager == null || intent == null) {
+                                    statusMessage = "USB access request is unavailable"
+                                } else {
+                                    val result = runCatching {
+                                        usbManager.requestPermission(device, intent)
+                                    }
+                                    if (result.isFailure) {
+                                        statusMessage = "USB access request failed"
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -163,9 +193,17 @@ private fun UsbProbeContent() {
                             Text(text = "Request USB access")
                         }
                     }
-                    repeat(device.interfaceCount) { interfaceIndex ->
-                        val usbInterface = device.getInterface(interfaceIndex)
-                        InterfaceSection(usbInterface)
+                    val interfaceCount = runCatching { device.interfaceCount }
+                        .getOrDefault(0)
+                        .coerceAtLeast(0)
+                    repeat(interfaceCount) { interfaceIndex ->
+                        val usbInterface = runCatching { device.getInterface(interfaceIndex) }
+                            .getOrNull()
+                        if (usbInterface != null) {
+                            InterfaceSection(usbInterface)
+                        } else {
+                            DescriptorRow("Interface $interfaceIndex", "Unavailable")
+                        }
                     }
                 }
             }
@@ -203,7 +241,10 @@ private fun InterfaceSection(usbInterface: UsbInterface) {
         color = ZeroTheme.colors.content,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
     )
-    if (usbInterface.endpointCount == 0) {
+    val endpointCount = runCatching { usbInterface.endpointCount }
+        .getOrDefault(0)
+        .coerceAtLeast(0)
+    if (endpointCount == 0) {
         Text(
             text = "No endpoints",
             style = ZeroTheme.typography.caption,
@@ -211,10 +252,10 @@ private fun InterfaceSection(usbInterface: UsbInterface) {
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
-    repeat(usbInterface.endpointCount) { endpointIndex ->
-        val endpoint = usbInterface.getEndpoint(endpointIndex)
+    repeat(endpointCount) { endpointIndex ->
+        val endpoint = runCatching { usbInterface.getEndpoint(endpointIndex) }.getOrNull()
         Text(
-            text = endpointDescription(endpoint),
+            text = endpoint?.let(::endpointDescription) ?: "Endpoint unavailable",
             style = ZeroTheme.typography.caption.copy(fontFamily = FontFamily.Monospace),
             color = ZeroTheme.colors.contentMuted,
             modifier = Modifier
@@ -241,6 +282,15 @@ private fun endpointDescription(endpoint: UsbEndpoint): String {
     return "${hex2(endpoint.address)} · $direction · $type · max packet ${endpoint.maxPacketSize}" +
         (if (endpoint.interval > 0) " · interval ${endpoint.interval}" else "")
 }
+
+private fun UsbDevice.safeName(field: String): String =
+    runCatching {
+        when (field) {
+            "manufacturerName" -> manufacturerName
+            "productName" -> productName
+            else -> serialNumber
+        }
+    }.getOrNull() ?: "—"
 
 private fun hex2(value: Int): String = "%02X".format(value and 0xFF)
 private fun hex4(value: Int): String = "%04X".format(value and 0xFFFF)
