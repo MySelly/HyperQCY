@@ -44,7 +44,33 @@ enum class NoiseMode(val wireValue: Int) {
             OFF -> 0
         }
 
+    /**
+     * Mode byte for the ADV info noise attribute on [deviceName].
+     *
+     * The T13 ANC control panel numbers its modes through `ancindex` — ANC ON `65`,
+     * Transparency `3`, ANC OFF `2` — and the vendor app writes that value as the mode
+     * byte, so the generic 0/1/2 mapping showed OFF as Transparency on that model.
+     */
+    fun advValueFor(deviceName: String?): Int =
+        if (isT13Family(deviceName)) {
+            when (this) {
+                ANC -> T13_ADV_ANC
+                TRANSPARENCY -> T13_ADV_TRANSPARENCY
+                OFF -> T13_ADV_OFF
+            }
+        } else {
+            advValue
+        }
+
     companion object {
+        /** T13 panel `ancindex` values for its ADV noise mode byte. */
+        const val T13_ADV_ANC = 0x41
+        const val T13_ADV_TRANSPARENCY = 3
+        const val T13_ADV_OFF = 2
+
+        fun isT13Family(deviceName: String?): Boolean =
+            deviceName.orEmpty().contains("t13", ignoreCase = true)
+
         /** Parses the validated H3 command-23 numbering. */
         fun fromWire(value: Int): NoiseMode? = entries.firstOrNull { it.wireValue == value }
 
@@ -67,13 +93,32 @@ enum class NoiseMode(val wireValue: Int) {
             else -> null
         }
 
-        /** Parses the ADV info numbering; `3` is adaptive ANC, presented as ANC. */
+        /** Parses the generic ADV info numbering; `3` is adaptive ANC, presented as ANC. */
         fun fromAdv(value: Int): NoiseMode? = when (value) {
             0 -> OFF
             1, 3 -> ANC
             2 -> TRANSPARENCY
             else -> null
         }
+
+        /**
+         * Parses the ADV noise mode byte for [deviceName].
+         *
+         * T13-family firmware uses its panel's `ancindex` values instead (65 ANC, 3
+         * transparency, 2 off); `0`/`1` are still accepted as off/ANC in case a firmware
+         * revision follows the generic table.
+         */
+        fun fromAdv(value: Int, deviceName: String?): NoiseMode? =
+            if (isT13Family(deviceName)) {
+                when (value) {
+                    T13_ADV_ANC, 1 -> ANC
+                    T13_ADV_TRANSPARENCY -> TRANSPARENCY
+                    T13_ADV_OFF, 0 -> OFF
+                    else -> null
+                }
+            } else {
+                fromAdv(value)
+            }
     }
 }
 

@@ -133,6 +133,9 @@ data class AdvNoiseMode(
     val noiseMode: NoiseMode?
         get() = NoiseMode.fromAdv(mode)
 
+    /** Model-aware variant: T13 firmware numbers its ADV modes 65/3/2 (ANC/transparency/off). */
+    fun noiseModeFor(deviceName: String?): NoiseMode? = NoiseMode.fromAdv(mode, deviceName)
+
     /** True when the device has reported a usable gain window. */
     val hasGainWindow: Boolean
         get() = maxGain > minGain
@@ -300,9 +303,9 @@ object JieLiAdvInfo {
     }
 
     /** Builds the ADV info value for [TYPE_NOISE_MODE]. */
-    fun noiseValue(setting: AncSetting): ByteArray {
+    fun noiseValue(setting: AncSetting, deviceName: String? = null): ByteArray {
         // Mode only. Never invent a gain window: the level slider writes ADV type 11 with
         // the device-reported window, and everything else uses custom command 23.
-        return AdvNoiseMode(setting.mode.advValue, 0, 0, 0).encodeModeOnly()
+        return AdvNoiseMode(setting.mode.advValueFor(deviceName), 0, 0, 0).encodeModeOnly()
     }
 }

@@ -44,7 +44,10 @@ import dev.hyperqcy.protocol.AncSetting
 import dev.hyperqcy.protocol.Alarm
 import dev.hyperqcy.protocol.Balance
 import dev.hyperqcy.protocol.EqPanelPresets
+import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.EqSettings
+import dev.hyperqcy.protocol.EqShareKind
+import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.protocol.onPanelLayout
 import dev.hyperqcy.protocol.withCurve
 import dev.hyperqcy.protocol.GameConfig
@@ -661,6 +664,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launch { session.setClassicEqMasterGain(offsetDb) }
     }
 
+    /**
+     * Writes a community-shared curve to the headset's equaliser.
+     *
+     * Parametric headsets receive the shared bands directly (or a ten-band approximation
+     * when the sender used a graphic equaliser); graphic headsets receive the curve sampled
+     * at their fixed octave bands, shifted and clamped to their gain limit. No settings
+     * outside the equaliser are touched.
+     */
+    fun importSharedEq(shared: SharedEq) {
+        clearSavedAutoEq()
+        launch {
+            val deviceName = _connectedDevice.value?.name ?: _connectedDevice.value?.displayName
+            val limitDb = autoEqLimitDbFor(deviceName)
+            val limitCentiDb = limitDb * 100
+            val parametric = listOfNotNull(
+                session.equalizer.value,
+                session.equalizerLeft.value,
+                session.equalizerRight.value,
+            ).distinctBy { it.command }
+            if (parametric.isNotEmpty()) {
+                val bands = shared.parametricBands(limitCentiDb = limitCentiDb)
+                val master = if (shared.kind == EqShareKind.PARAMETRIC) {
+                    shared.masterGainCentiDb.coerceIn(-limitCentiDb, limitCentiDb)
+                } else {
+                    0
+                }
+                parametric.forEach { target ->
+                    session.setEqualizer(
+                        target.copy(
+                            index = EqPreset.CUSTOM_INDEX,
+                            masterGainCentiDb = master,
+                            bands = bands,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            if (session.classicEq.value != null || session.transport.value == Transport.JIELI) {
+                session.setClassicEqCurve(shared.classicGains(limitDb = limitDb))
+            }
+        }
+    }
+
     fun requestClassicEq() = launch { session.requestClassicEq() }
 
     fun setMusicMode(value: Int) = launch { session.setMusicMode(value) }
@@ -1133,7 +1179,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 H3Commands.batteryPercent(packet.payload)?.let { add("battery $it%") }
             }
             adv.noise?.let { noise ->
-                val mode = noise.noiseMode?.name ?: "mode ${noise.mode}"
+                val mode = noise.noiseModeFor(reportedName.value)?.name ?: "mode ${noise.mode}"
                 add("noise $mode at ${noise.levelPercent}%")
             }
             adv.touchSettings?.let { touch ->

@@ -99,6 +99,28 @@ class JieLiProtocolTest {
     }
 
     @Test
+    fun `T13 ADV noise modes use the panel ancindex numbering`() {
+        val t13 = "QCY-T13 ANC"
+        val off = AdvNoiseMode.decode(byteArrayOf(2, 0))
+        val anc = AdvNoiseMode.decode(byteArrayOf(65, 0))
+        val transparency = AdvNoiseMode.decode(byteArrayOf(3, 0))
+
+        assertEquals(NoiseMode.OFF, off?.noiseModeFor(t13))
+        assertEquals(NoiseMode.ANC, anc?.noiseModeFor(t13))
+        assertEquals(NoiseMode.TRANSPARENCY, transparency?.noiseModeFor(t13))
+
+        // Other models keep the generic 0/1/2 numbering.
+        assertEquals(NoiseMode.TRANSPARENCY, off?.noiseModeFor("QCY H3S"))
+        assertNull(anc?.noiseModeFor("QCY H3S"))
+
+        assertEquals(65, NoiseMode.ANC.advValueFor(t13))
+        assertEquals(3, NoiseMode.TRANSPARENCY.advValueFor(t13))
+        assertEquals(2, NoiseMode.OFF.advValueFor(t13))
+        assertEquals(1, NoiseMode.ANC.advValueFor("QCY H3S"))
+        assertEquals(0, NoiseMode.OFF.advValueFor("QCY H3S"))
+    }
+
+    @Test
     fun `adv parse decodes the game mode attribute`() {
         // T13 ANC probe: len 2, type 5, value 0x02 = on; 0x01 is off.
         val on = JieLiAdvInfo.parse(byteArrayOf(2, 5, 2))

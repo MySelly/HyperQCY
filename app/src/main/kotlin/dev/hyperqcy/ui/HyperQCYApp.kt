@@ -396,6 +396,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onClassicBand = { index, gain, base -> viewModel.setClassicEqBand(index, gain, base) },
                     onClassicMasterGain = viewModel::setClassicEqMasterGain,
                     onClassicReset = viewModel::resetClassicEq,
+                    onImportEq = viewModel::importSharedEq,
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },
                     deviceName = deviceName,
                     onPanelEq = { viewModel.usePanelEqLayout(it, deviceName) },

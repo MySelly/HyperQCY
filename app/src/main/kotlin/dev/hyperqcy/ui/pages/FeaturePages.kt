@@ -34,6 +34,7 @@ import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.GameConfig
 import dev.hyperqcy.protocol.HearHealth
 import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.protocol.SingleValuePicker
 import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchGesture
@@ -387,6 +388,7 @@ fun LazyListScope.SettingsSoundPage(
     onClassicBand: (Int, Int, List<Int>?) -> Unit = { _, _, _ -> },
     onClassicMasterGain: (Int) -> Unit = {},
     onClassicReset: () -> Unit = {},
+    onImportEq: (SharedEq) -> Unit = {},
     onOpenAutoEq: () -> Unit = {},
     deviceName: String? = null,
     onPanelEq: (EqSettings) -> Unit = {},
@@ -418,6 +420,7 @@ fun LazyListScope.SettingsSoundPage(
                 onBand = onClassicBand,
                 onMasterGain = onClassicMasterGain,
                 onReset = onClassicReset,
+                onImportEq = onImportEq,
             )
         } else {
             SettingsGroup(key = "sound-empty") { NotReportedRow() }
@@ -572,6 +575,14 @@ fun LazyListScope.SettingsSoundPage(
         }
     }
 
+    val shareCurve = if ((active.index and 0xFF) == EqPreset.CUSTOM_INDEX) {
+        active.takeIf { it.bands.isNotEmpty() }?.asCurve()
+    } else {
+        panelPreset ?: active.takeIf { it.bands.isNotEmpty() }?.asCurve()
+    }
+    val sharedEq = shareCurve?.let { SharedEq.fromCurve(it, deviceName) }
+    EqShareGroup(shared = sharedEq, onImport = onImportEq)
+
     SettingsGroup(key = "sound-reset") {
         Row(
             modifier = Modifier
@@ -615,6 +626,7 @@ private fun LazyListScope.classicEqualizerSection(
     onBand: (Int, Int, List<Int>?) -> Unit,
     onMasterGain: (Int) -> Unit,
     onReset: () -> Unit,
+    onImportEq: (SharedEq) -> Unit,
 ) {
     val gainLimit = classicGainLimitDb(deviceName)
     val customSelected = eq.isCustom
@@ -727,6 +739,9 @@ private fun LazyListScope.classicEqualizerSection(
             },
         )
     }
+
+    val sharedClassicEq = SharedEq.fromClassicGains(displayGains, deviceName)
+    EqShareGroup(shared = sharedClassicEq, onImport = onImportEq)
 
     SettingsGroup(key = "sound-reset") {
         Row(

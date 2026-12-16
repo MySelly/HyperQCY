@@ -1511,7 +1511,12 @@ class QcySession(context: Context) {
 
     private suspend fun connectJieLi(address: String, newJieLi: Boolean?) {
         _transport.value = Transport.JIELI
-        val link = JieLiLink(client, newFirmware = newJieLi, h3 = h3)
+        val link = JieLiLink(
+            client,
+            newFirmware = newJieLi,
+            h3 = h3,
+            deviceName = _reportedName.value ?: deviceKey,
+        )
         jieLi = link
 
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1572,7 +1577,7 @@ class QcySession(context: Context) {
                     state.touchSettings?.let { _touchSettings.value = it }
                     state.balance?.let { _balance.value = Balance(it) }
                     state.noise?.let { noise ->
-                        noise.noiseMode?.let { mode ->
+                        noise.noiseModeFor(_reportedName.value ?: deviceKey)?.let { mode ->
                             _noiseMode.value = mode
                             _ancSetting.value = AncSetting(mode, level = noise.levelPercent)
                         }
@@ -1606,7 +1611,7 @@ class QcySession(context: Context) {
         state.balance?.let { _balance.value = Balance(it) }
         state.gameMode?.let { _gameMode.value = it }
         state.noise?.let { noise ->
-            val mode = noise.noiseMode
+            val mode = noise.noiseModeFor(_reportedName.value ?: deviceKey)
             _noiseMode.value = mode
             if (mode != null) {
                 _ancSetting.value = AncSetting(mode, level = noise.levelPercent)
@@ -1929,6 +1934,7 @@ class QcySession(context: Context) {
     private fun observeReportedName(name: String?) {
         if (name.isNullOrBlank()) return
         if (_reportedName.value != name) _reportedName.value = name
+        jieLi?.deviceName = name
         val key = BleScanner.baseKeyOf(name)
         if (key.isEmpty() || key == deviceKey) return
         deviceKey = key

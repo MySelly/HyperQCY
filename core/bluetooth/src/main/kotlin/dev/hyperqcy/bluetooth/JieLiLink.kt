@@ -43,7 +43,11 @@ class JieLiLink(
     private val client: QcyGattClient,
     newFirmware: Boolean?,
     h3: Boolean = false,
+    deviceName: String? = null,
 ) {
+    /** Advertised or reported model name, used for model-specific ADV mode numbering. */
+    @Volatile
+    var deviceName: String? = deviceName
     /** null until the advertisement (or a probe) tells us which firmware branch to use. */
     private var newFirmware: Boolean? = if (h3) true else newFirmware
 
@@ -248,15 +252,16 @@ class JieLiLink(
         if (newFirmware == true) return
 
         val known = currentNoise
+        val modeValue = setting.mode.advValueFor(deviceName)
         val value = if (known != null && known.hasGainWindow) {
-            AdvNoiseMode(setting.mode.advValue, known.minGain, known.maxGain, known.currentGain)
+            AdvNoiseMode(modeValue, known.minGain, known.maxGain, known.currentGain)
                 .encode()
         } else {
-            AdvNoiseMode(setting.mode.advValue, 0, 0, 0).encodeModeOnly()
+            AdvNoiseMode(modeValue, 0, 0, 0).encodeModeOnly()
         }
         sendPaced(RcspFrame.setAdvInfo(nextSequence(), JieLiAdvInfo.TYPE_NOISE_MODE, value))
         currentNoise = AdvNoiseMode(
-            mode = setting.mode.advValue,
+            mode = modeValue,
             minGain = known?.minGain ?: 0,
             maxGain = known?.maxGain ?: 0,
             currentGain = known?.currentGain ?: 0,
@@ -274,7 +279,7 @@ class JieLiLink(
      */
     suspend fun setAncLevel(levelPercent: Int) {
         val level = levelPercent.coerceIn(0, 100)
-        val mode = currentNoise?.noiseMode
+        val mode = currentNoise?.noiseModeFor(deviceName)
         if (newFirmware == true) {
             send(
                 RcspFrame.custom(
@@ -294,7 +299,12 @@ class JieLiLink(
                 RcspFrame.setAdvInfo(
                     nextSequence(),
                     JieLiAdvInfo.TYPE_NOISE_MODE,
-                    AdvNoiseMode((known?.mode ?: NoiseMode.ANC.advValue), 0, 0, 0).encodeModeOnly(),
+                    AdvNoiseMode(
+                        known?.mode ?: NoiseMode.ANC.advValueFor(deviceName),
+                        0,
+                        0,
+                        0,
+                    ).encodeModeOnly(),
                 ),
             )
             return
