@@ -160,12 +160,11 @@ data class EqPreset(
         )
 
         /**
-         * Preset slots the H3S panel lists (captured 2026-12-15).
+         * Preset slots the H3S panel lists (QCY Audio 1.2.3, `function_h3_16764.json`).
          *
          * This firmware numbers its presets from 1 — Default is `eqIndex 1`, not 0 — and it
-         * adds Spatial Sound (10), Soft Dive (15), Original Sound Enhancement (16) and Pure
-         * Vocal (17) on top of the usual six. The probe's readback used index 8 for the user
-         * curve on this model as well.
+         * adds Spatial Sound (10) and Game (13) on top of the usual six. The probe's readback
+         * used index 8 for the user curve on this model as well.
          */
         val H3S_PRESETS: List<EqPreset> = listOf(
             EqPreset(1, "Default"),
@@ -175,9 +174,7 @@ data class EqPreset(
             EqPreset(5, "Soft"),
             EqPreset(6, "Classic"),
             EqPreset(10, "Spatial Sound"),
-            EqPreset(15, "Soft Dive"),
-            EqPreset(16, "Original Sound Enhancement"),
-            EqPreset(17, "Pure Vocal"),
+            EqPreset(13, "Game"),
             EqPreset(CUSTOM_INDEX, "Custom"),
         )
 

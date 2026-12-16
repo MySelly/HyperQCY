@@ -206,6 +206,13 @@ data class AdvState(
      */
     val gameMode: Boolean? = null,
     /**
+     * Sleep mode / touch-enable toggle on old JieLi firmware, decoded from attribute 10.
+     *
+     * The vendor SDK's old-firmware branch writes `2` for on and `1` for off here (the
+     * opposite of the custom command 16 bytes), and the T13 probe reported `10=02`.
+     */
+    val sleepMode: Boolean? = null,
+    /**
      * Every attribute in the report, including the ones this app does not decode yet.
      *
      * Kept for the firmware probe: an ADV-era headset reports most of its state here, and an
@@ -221,8 +228,11 @@ object JieLiAdvInfo {
     const val TYPE_NOISE_MODE = 11
     const val TYPE_TOUCH_SETTINGS = 2
 
-    /** Old JieLi firmware game mode: 1 off, 2 on (see [JieLiLink.setGameMode]). */
+    /** Old JieLi firmware game mode: 2 on, 1 off (see [JieLiLink.setGameMode]). */
     const val TYPE_GAME_MODE = 5
+
+    /** Sleep mode / touch-enable toggle on old JieLi firmware: 2 on, 1 off. */
+    const val TYPE_SLEEP_MODE = 10
 
     /** Stereo balance percentage, 50 centred (see [Balance]). */
     const val TYPE_BALANCE = 12
@@ -247,6 +257,7 @@ object JieLiAdvInfo {
         var name: String? = null
         var balance: Int? = null
         var gameMode: Boolean? = null
+        var sleepMode: Boolean? = null
         val attributes = LinkedHashMap<Int, ByteArray>()
         var index = 0
         while (index + 2 <= payload.size) {
@@ -273,10 +284,15 @@ object JieLiAdvInfo {
                     2 -> true
                     else -> null
                 }
+                TYPE_SLEEP_MODE -> sleepMode = when (value.firstOrNull()?.toInt()?.and(0xFF)) {
+                    2, 0 -> true
+                    1 -> false
+                    else -> null
+                }
             }
             index = valueEnd
         }
-        return AdvState(battery, noise, touch, name, balance, gameMode, attributes)
+        return AdvState(battery, noise, touch, name, balance, gameMode, sleepMode, attributes)
     }
 
     /**

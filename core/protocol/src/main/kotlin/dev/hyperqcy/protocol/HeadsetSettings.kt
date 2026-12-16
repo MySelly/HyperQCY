@@ -225,6 +225,33 @@ data class PromptVolume(
 }
 
 /**
+ * Voice prompt language ([QcyCommandId.VOICE_NAME], panel `promptModel`).
+ *
+ * The panel lists four-byte ASCII codes as hex — `4A4C3030` (`JL00`) English and `4A4C3031`
+ * (`JL01`) Chinese; the generic panel uses `WQ00`/`WQ01`. The same bytes are written and
+ * reported.
+ */
+enum class PromptLanguage(val code: String, val label: String) {
+    ENGLISH("JL00", "English"),
+    CHINESE("JL01", "Chinese");
+
+    fun encode(): ByteArray = code.toByteArray(Charsets.US_ASCII)
+
+    fun toCommand(): QcyCommand = QcyCommand(QcyCommandId.VOICE_NAME, encode())
+
+    companion object {
+        fun decode(payload: ByteArray): PromptLanguage? {
+            val text = payload.toString(Charsets.US_ASCII)
+                .trim { it == '\u0000' || it.isWhitespace() }
+            return entries.firstOrNull { language ->
+                val shortCode = language.code.takeLast(2)
+                text == language.code || text == "WQ$shortCode"
+            }
+        }
+    }
+}
+
+/**
  * Stereo balance ([QcyCommandId.BALANCE], `BalanceDataBean.getBalanceCMD`).
  *
  * The wire byte is a percentage, not a raw 0..255 position: the vendor UI hands

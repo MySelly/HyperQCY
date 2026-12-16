@@ -34,6 +34,7 @@ import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.GameConfig
 import dev.hyperqcy.protocol.HearHealth
 import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.protocol.PromptLanguage
 import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.protocol.SingleValuePicker
 import dev.hyperqcy.protocol.TouchAction
@@ -182,6 +183,9 @@ private fun WarningSwitchPreference(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     warning: String? = null,
+    warningOnEnable: Boolean = true,
+    warningOnDisable: Boolean = false,
+    confirmLabel: String = "Turn on",
 ) {
     var showWarning by remember { mutableStateOf(false) }
     SwitchPreference(
@@ -189,7 +193,11 @@ private fun WarningSwitchPreference(
         summary = summary,
         checked = checked,
         onCheckedChange = { next ->
-            if (next && warning != null) showWarning = true else onCheckedChange(next)
+            if (warning != null && ((next && warningOnEnable) || (!next && warningOnDisable))) {
+                showWarning = true
+            } else {
+                onCheckedChange(next)
+            }
         },
     )
     if (showWarning) {
@@ -212,7 +220,7 @@ private fun WarningSwitchPreference(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(text = "Turn on", style = MiuixTheme.textStyles.button)
+                    Text(text = confirmLabel, style = MiuixTheme.textStyles.button)
                 }
                 Button(
                     onClick = { showWarning = false },
@@ -769,7 +777,19 @@ fun LazyListScope.SettingsTouchPage(
     onOpenTouchCheck: () -> Unit,
     onReload: () -> Unit,
     available: Boolean = false,
+    touchEnabled: Boolean? = null,
+    onTouchEnabled: (Boolean) -> Unit = {},
 ) {
+    if (touchEnabled != null) {
+        SettingsGroup(key = "touch-enable") {
+            SwitchPreference(
+                title = "Touch controls",
+                summary = "Turn the headset's touch gestures on or off",
+                checked = touchEnabled,
+                onCheckedChange = onTouchEnabled,
+            )
+        }
+    }
     val actions = settings?.actions
     if (actions.isNullOrEmpty()) {
         if (available && !useButtonIds) {
@@ -1038,6 +1058,7 @@ fun LazyListScope.SettingsGamePage(
     gameConfig: GameConfig?,
     onGameMode: (Boolean) -> Unit,
     onGameConfig: (Boolean, Boolean) -> Unit,
+    deviceName: String? = null,
 ) {
     if (gameMode == null && gameConfig == null) {
         SettingsGroup(key = "game-empty") { NotReportedRow() }
@@ -1045,19 +1066,33 @@ fun LazyListScope.SettingsGamePage(
     }
     SettingsGroup(key = "game-main") {
         val config = gameConfig
+        val followLabel = deviceName.orEmpty().contains("h3s", ignoreCase = true)
         if (config != null) {
             // APK panel type 112 (`GameModeConfigActivity`): a named master switch plus a
-            // checkable row whose label is the server-defined `confTip` field. HyperQCY
-            // does not fetch that panel JSON, so the second row stays honestly unnamed.
-            SwitchPreference(
+            // checkable row whose label is the panel's `follow` field. The H3S panel names
+            // it "turn on the game sound effect too" and warns that toggling restarts the
+            // headset (`popViewRules` targetCID 74).
+            WarningSwitchPreference(
                 title = "Game mode",
-                summary = "Reduces delay for games and video",
+                summary = "Reduces audio delay for games and video",
                 checked = config.enabled,
                 onCheckedChange = { onGameConfig(it, config.tipEnabled) },
+                warning = if (followLabel) {
+                    "Turning game mode on or off restarts the headset automatically."
+                } else {
+                    null
+                },
+                warningOnEnable = true,
+                warningOnDisable = followLabel,
+                confirmLabel = if (followLabel) "Restart" else "Turn on",
             )
             SwitchPreference(
-                title = "Second option",
-                summary = "Sent with game mode · the official app labels this from your headset's profile",
+                title = if (followLabel) "Game sound effect" else "Second option",
+                summary = if (followLabel) {
+                    "Turn on the game sound effect together with game mode"
+                } else {
+                    "Sent with game mode · the official app labels this from your headset's profile"
+                },
                 checked = config.tipEnabled,
                 onCheckedChange = { onGameConfig(config.enabled, it) },
             )
@@ -1131,6 +1166,7 @@ fun LazyListScope.SettingsQualityPage(
     balance: Int?,
     promptVolume: Int?,
     promptVolumeMax: Int?,
+    promptLanguage: PromptLanguage? = null,
     musicMode: Int?,
     spaceAudio: Boolean?,
     spaceAudioMode: Int?,
@@ -1144,6 +1180,7 @@ fun LazyListScope.SettingsQualityPage(
     onWind: (Boolean) -> Unit,
     onBalance: (Int) -> Unit,
     onPromptVolume: (Int) -> Unit,
+    onPromptLanguage: (PromptLanguage) -> Unit = {},
     onMusicMode: (Int) -> Unit,
     onSpaceAudio: (Boolean) -> Unit,
     onSpaceAudioMode: (Int) -> Unit,
@@ -1151,7 +1188,7 @@ fun LazyListScope.SettingsQualityPage(
     onVolume: (Int, Int) -> Unit,
 ) {
     val anyReported = listOf<Any?>(
-        ldac, multipoint, windDetection, balance, promptVolume,
+        ldac, multipoint, windDetection, balance, promptVolume, promptLanguage,
         musicMode, spaceAudio, focusMode, volumeLeft, volumeRight,
     ).any { it != null }
     if (!anyReported) {
@@ -1273,15 +1310,29 @@ fun LazyListScope.SettingsQualityPage(
         }
     }
 
-    if (promptVolume != null) {
-        SettingsGroup(key = "quality-prompt", title = "Prompt volume") {
-            CommitSliderPreference(
-                title = "Voice prompt volume",
-                value = promptVolume.toFloat(),
-                onCommit = { onPromptVolume(it.toInt()) },
-                valueRange = 0f..(promptVolumeMax ?: 15).toFloat(),
-                valueText = { "${it.toInt()}" },
-            )
+    if (promptVolume != null || promptLanguage != null) {
+        SettingsGroup(key = "quality-prompt", title = "Voice prompt") {
+            if (promptVolume != null) {
+                CommitSliderPreference(
+                    title = "Voice prompt volume",
+                    value = promptVolume.toFloat(),
+                    onCommit = { onPromptVolume(it.toInt()) },
+                    valueRange = 0f..(promptVolumeMax ?: 15).toFloat(),
+                    valueText = { "${it.toInt()}" },
+                )
+            }
+            if (promptLanguage != null) {
+                val choices = PromptLanguage.entries
+                OverlayDropdownPreference(
+                    items = choices.map { it.label },
+                    selectedIndex = choices.indexOf(promptLanguage).coerceAtLeast(0),
+                    title = "Prompt language",
+                    summary = promptLanguage.label,
+                    onSelectedIndexChange = { index ->
+                        choices.getOrNull(index)?.let(onPromptLanguage)
+                    },
+                )
+            }
         }
     }
 
@@ -1674,11 +1725,20 @@ fun LazyListScope.SettingsAdvancedPage(
 ) {
     if (envAdaptation != null) {
         SettingsGroup(key = "advanced-env", title = "Environment") {
-            SwitchPreference(
+            val labels = listOf("Off", "Weak", "Medium", "Strong")
+            val maxValue = maxOf(labels.lastIndex, envAdaptation.coerceIn(0, 0xFF))
+            val choices = (0..maxValue).map { value ->
+                value to (labels.getOrNull(value) ?: "Device value $value")
+            }
+            val selected = choices.indexOfFirst { it.first == envAdaptation }.coerceAtLeast(0)
+            OverlayDropdownPreference(
+                items = choices.map { it.second },
+                selectedIndex = selected,
                 title = "Environmental adaptation",
-                summary = "Adjust noise control to the room",
-                checked = envAdaptation != 0,
-                onCheckedChange = { onEnvAdaptation(if (it) 1 else 0) },
+                summary = choices.getOrNull(selected)?.second ?: "$envAdaptation",
+                onSelectedIndexChange = { index ->
+                    choices.getOrNull(index)?.let { onEnvAdaptation(it.first) }
+                },
             )
         }
     }

@@ -27,6 +27,25 @@ class EqPanelPresetsTest {
     }
 
     @Test
+    fun `H3S presets use the updated panel curves and sparse indices`() {
+        assertEquals(8, EqPanelPresets.H3S.size)
+        assertTrue(EqPanelPresets.H3S.all { it.presetIndex != null })
+        val default = EqPanelPresets.curveFor("QCY H3S", 1)!!
+        assertEquals("Default", default.name)
+        assertEquals(-8.5, default.masterGainDb, 0.0001)
+        assertEquals("Pop", EqPanelPresets.curveFor("QCY H3S", 2)!!.name)
+        assertEquals("Spatial Sound", EqPanelPresets.curveFor("QCY H3S", 10)!!.name)
+        assertEquals("Game", EqPanelPresets.curveFor("QCY H3S", 13)!!.name)
+        assertEquals(-7.0, EqPanelPresets.curveFor("QCY H3S", 5)!!.masterGainDb, 0.0001)
+        assertNull(EqPanelPresets.curveFor("QCY H3S", 15))
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 6, 10, 13, EqPreset.CUSTOM_INDEX),
+            EqPreset.presetsFor("QCY H3S").map { it.index },
+        )
+        assertEquals("Game", EqPreset.fromIndex("QCY H3S", 13).name)
+    }
+
+    @Test
     fun `graphic presets report the panel gain on their band centres`() {
         val pop = EqPanelPresets.curveFor("QCY T13 ANC", 1)!!
         assertEquals("Pop", pop.name)

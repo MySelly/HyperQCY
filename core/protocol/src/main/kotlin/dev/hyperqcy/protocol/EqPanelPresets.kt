@@ -32,6 +32,8 @@ data class EqPresetCurve(
     val bands: List<EqCurveBand>,
     val masterGainDb: Double = 0.0,
     val parametric: Boolean = false,
+    /** Headset preset index this curve belongs to, when the panel does not number from 0. */
+    val presetIndex: Int? = null,
 ) {
     init {
         require(bands.isNotEmpty()) { "a preset curve needs at least one band" }
@@ -128,174 +130,145 @@ object EqPanelPresets {
 
 
     /**
-     * The H3S panel's `sysEQ` presets (captured 2026-12-15).
+     * The H3S panel's `sysEQ` presets (QCY Audio 1.2.3 / `function_h3_16764.json`).
      *
-     * This is the newer parametric panel: every preset lists its own nine or ten bands
-     * with filter types (0 high-pass, 2 peaking, 3 high-shelf) and a -4 dB master gain.
+     * Every preset lists its own eight or nine bands with filter types (2 peaking,
+     * 3 high-shelf, 4 low-shelf) and a master gain of -8.5 dB (-7.0 dB for Soft).
      * Selecting a preset sends this curve with the preset's index, which is what makes the
-     * H3S apply the stored preset instead of keeping the current bands.
+     * H3S apply the stored preset instead of keeping the current bands. The panel numbers
+     * presets from 1 and uses sparse ids (Spatial Sound 10, Game 13), hence [presetIndex].
      */
     val H3S: List<EqPresetCurve> = listOf(
         EqPresetCurve(
+            name = "Spatial Sound",
+            bands = listOf(
+                EqCurveBand(24, -6.6f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 2.0f, 0.72f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.8f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(455, 1.5f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 5.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -3.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 6.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(13500, 4.0f, 1.1f, AutoEqFilterType.HIGH_SHELF),
+            ),
+            masterGainDb = -8.5,
+            parametric = true,
+            presetIndex = 10,
+        ),
+        EqPresetCurve(
             name = "Default",
             bands = listOf(
-                EqCurveBand(30, 0.0f, 0.8f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 3.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, 3.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 2.0f, 2.0f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(24, -6.6f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 2.0f, 0.72f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.8f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(455, 1.5f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 5.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -3.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 6.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(13500, 4.0f, 1.1f, AutoEqFilterType.HIGH_SHELF),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
+            presetIndex = 1,
         ),
         EqPresetCurve(
             name = "Pop",
             bands = listOf(
-                EqCurveBand(30, 0.0f, 0.5f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -17.0f, 0.4f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 4.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, 0.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 2.0f, 2.0f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(24, -9.5f, 1.2f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, -1.5f, 0.6f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.8f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(385, 1.0f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 4.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -5.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 6.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(13500, 5.0f, 1.5f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(1700, -1.6f, 1.1f, AutoEqFilterType.PEAKING),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
+            presetIndex = 2,
         ),
         EqPresetCurve(
             name = "Bass",
             bands = listOf(
-                EqCurveBand(70, 5.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 0.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -6.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 0.0f, 0.7f, AutoEqFilterType.PEAKING),
+                EqCurveBand(24, -2.5f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 9.0f, 0.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -11.5f, 0.77f, AutoEqFilterType.PEAKING),
+                EqCurveBand(455, 1.5f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 5.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -3.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 6.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(13500, 4.0f, 1.1f, AutoEqFilterType.HIGH_SHELF),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
+            presetIndex = 3,
         ),
         EqPresetCurve(
             name = "Rock",
             bands = listOf(
-                EqCurveBand(70, 3.0f, 0.5f, AutoEqFilterType.PEAKING),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 0.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 4.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, 0.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -3.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 2.0f, 2.0f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(24, -3.6f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 5.0f, 0.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.8f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(455, 1.5f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -3.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 5.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(1450, 4.0f, 1.0f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(1600, -2.0f, 1.3f, AutoEqFilterType.PEAKING),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
+            presetIndex = 4,
         ),
         EqPresetCurve(
             name = "Soft",
             bands = listOf(
-                EqCurveBand(30, 0.0f, 0.5f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 0.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -5.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 0.0f, 0.7f, AutoEqFilterType.PEAKING),
+                EqCurveBand(24, -10.5f, 1.3f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, -3.0f, 0.6f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -9.5f, 0.72f, AutoEqFilterType.PEAKING),
+                EqCurveBand(350, -6.0f, 0.6f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -6.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8700, 5.5f, 2.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(1600, -1.5f, 1.5f, AutoEqFilterType.PEAKING),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -7.0,
             parametric = true,
+            presetIndex = 5,
         ),
         EqPresetCurve(
             name = "Classic",
             bands = listOf(
-                EqCurveBand(30, 0.0f, 1.0f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -14.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 3.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -3.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 2.0f, 2.0f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(24, -4.8f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 4.0f, 0.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.8f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(335, -1.0f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 4.5f, 1.3f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, 2.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 8.0f, 1.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(10600, -6.0f, 1.0f, AutoEqFilterType.PEAKING),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
+            presetIndex = 6,
         ),
         EqPresetCurve(
-            name = "Spatial Sound",
+            name = "Game",
             bands = listOf(
-                EqCurveBand(30, 0.0f, 0.7f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(45, -3.0f, 0.7f, AutoEqFilterType.PEAKING),
-                EqCurveBand(120, -7.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(220, -13.0f, 0.7f, AutoEqFilterType.PEAKING),
-                EqCurveBand(900, 2.0f, 1.5f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1300, -5.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 3.0f, 1.8f, AutoEqFilterType.PEAKING),
-                EqCurveBand(6000, 2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(7500, -15.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, -4.0f, 2.5f, AutoEqFilterType.PEAKING),
+                EqCurveBand(22, -6.8f, 1.5f, AutoEqFilterType.LOW_SHELF),
+                EqCurveBand(43, 3.5f, 0.52f, AutoEqFilterType.PEAKING),
+                EqCurveBand(150, -10.7f, 0.79f, AutoEqFilterType.PEAKING),
+                EqCurveBand(265, -1.0f, 0.8f, AutoEqFilterType.PEAKING),
+                EqCurveBand(3000, 4.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(5600, -2.0f, 1.7f, AutoEqFilterType.PEAKING),
+                EqCurveBand(8800, 8.0f, 1.0f, AutoEqFilterType.PEAKING),
+                EqCurveBand(13500, 5.0f, 1.1f, AutoEqFilterType.HIGH_SHELF),
+                EqCurveBand(1750, -0.8f, 1.3f, AutoEqFilterType.PEAKING),
             ),
-            masterGainDb = -4.0,
+            masterGainDb = -8.5,
             parametric = true,
-        ),
-        EqPresetCurve(
-            name = "Soft Dive",
-            bands = listOf(
-                EqCurveBand(30, 0.0f, 0.4f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 3.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -6.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -9.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 0.0f, 0.7f, AutoEqFilterType.PEAKING),
-            ),
-            masterGainDb = -4.0,
-            parametric = true,
-        ),
-        EqPresetCurve(
-            name = "Original Sound Enhancement",
-            bands = listOf(
-                EqCurveBand(60, -7.0f, 0.4f, AutoEqFilterType.PEAKING),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, -2.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, -2.5f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 2.0f, 1.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -3.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -6.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 0.0f, 2.0f, AutoEqFilterType.PEAKING),
-            ),
-            masterGainDb = -4.0,
-            parametric = true,
-        ),
-        EqPresetCurve(
-            name = "Pure Vocal",
-            bands = listOf(
-                EqCurveBand(30, 0.0f, 0.4f, AutoEqFilterType.HIGH_PASS),
-                EqCurveBand(170, -17.0f, 0.6f, AutoEqFilterType.PEAKING),
-                EqCurveBand(300, 5.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(700, 5.0f, 0.7f, AutoEqFilterType.PEAKING),
-                EqCurveBand(1200, 0.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(2800, 4.0f, 0.7f, AutoEqFilterType.PEAKING),
-                EqCurveBand(5000, -6.0f, 2.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(10000, -9.0f, 3.0f, AutoEqFilterType.PEAKING),
-                EqCurveBand(11000, 0.0f, 0.7f, AutoEqFilterType.PEAKING),
-            ),
-            masterGainDb = -4.0,
-            parametric = true,
+            presetIndex = 13,
         ),
     )
 
@@ -320,8 +293,12 @@ object EqPanelPresets {
      * The preset curve for [presetIndex], or null when the index is the user curve
      * ([EqPreset.CUSTOM_INDEX]) or beyond the captured presets.
      */
-    fun curveFor(deviceName: String?, presetIndex: Int): EqPresetCurve? =
-        forDevice(deviceName).getOrNull(presetIndex and 0xFF)
+    fun curveFor(deviceName: String?, presetIndex: Int): EqPresetCurve? {
+        val value = presetIndex and 0xFF
+        val table = forDevice(deviceName)
+        return table.firstOrNull { it.presetIndex == value }
+            ?: table.takeIf { curves -> curves.none { it.presetIndex != null } }?.getOrNull(value)
+    }
 
     private fun parametric(
         name: String,

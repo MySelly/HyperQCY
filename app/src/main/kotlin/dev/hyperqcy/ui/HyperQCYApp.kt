@@ -148,6 +148,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val inEarDetection by viewModel.inEarDetection.collectAsStateWithLifecycle()
     val wearDetection by viewModel.wearDetection.collectAsStateWithLifecycle()
     val sleepMode by viewModel.sleepMode.collectAsStateWithLifecycle()
+    val touchControls by viewModel.touchControls.collectAsStateWithLifecycle()
+    val promptLanguage by viewModel.promptLanguage.collectAsStateWithLifecycle()
     val monitor by viewModel.monitor.collectAsStateWithLifecycle()
     val ldac by viewModel.ldac.collectAsStateWithLifecycle()
     val multipoint by viewModel.multipoint.collectAsStateWithLifecycle()
@@ -347,7 +349,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     headActionsSummary = headActionsSummary(headActionEnabled, headActions),
                     wearSummary = wearSummary(wearDetection),
                     inEarSummary = inEarSummary(inEarDetection, inEarSensitivity),
-                    gameSummary = gameSummary(gameMode),
+                    gameSummary = gameSummary(gameMode, gameConfig),
                     sleepSummary = sleepSummary(sleepMode),
                     qualitySummary = qualitySummary(ldac, multipoint, windDetection),
                     pairedPhonesSummary = pairedPhonesSummary(pairedPhones),
@@ -423,6 +425,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                         onOpenTouchCheck = { nav = nav.push(SettingsDestination.TOUCH_CHECK) },
                         onReload = viewModel::reloadTouchSettings,
                         available = isJieLi,
+                        touchEnabled = touchControls,
+                        onTouchEnabled = viewModel::setTouchControls,
                     )
                 }
 
@@ -476,6 +480,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     gameConfig = gameConfig,
                     onGameMode = viewModel::setGameMode,
                     onGameConfig = viewModel::setGameConfig,
+                    deviceName = deviceName,
                 )
 
                 SettingsDestination.SLEEP -> SettingsSleepPage(
@@ -490,6 +495,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     balance = balance?.value,
                     promptVolume = promptVolume?.current,
                     promptVolumeMax = promptVolume?.max,
+                    promptLanguage = promptLanguage,
                     musicMode = musicMode,
                     spaceAudio = spaceAudio,
                     spaceAudioMode = spaceAudioMode,
@@ -503,6 +509,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onWind = viewModel::setWindDetection,
                     onBalance = viewModel::setBalance,
                     onPromptVolume = viewModel::setPromptVolume,
+                    onPromptLanguage = viewModel::setPromptLanguage,
                     onMusicMode = viewModel::setMusicMode,
                     onSpaceAudio = viewModel::setSpaceAudio,
                     onSpaceAudioMode = viewModel::setSpaceAudioMode,
@@ -750,10 +757,19 @@ private fun inEarSummary(enabled: Boolean?, sensitivity: Int?): String? {
         .joinToString(" · ").ifBlank { null }
 }
 
-private fun gameSummary(gameMode: Boolean?): String? = when (gameMode) {
-    true -> "Low-latency on"
-    false -> "Low-latency off"
-    null -> null
+private fun gameSummary(gameMode: Boolean?, gameConfig: GameConfig?): String? {
+    if (gameConfig != null) {
+        return if (gameConfig.enabled) {
+            if (gameConfig.tipEnabled) "Low-latency on · Game EQ" else "Low-latency on"
+        } else {
+            "Low-latency off"
+        }
+    }
+    return when (gameMode) {
+        true -> "Low-latency on"
+        false -> "Low-latency off"
+        null -> null
+    }
 }
 
 private fun sleepSummary(sleepMode: Boolean?): String? = when (sleepMode) {

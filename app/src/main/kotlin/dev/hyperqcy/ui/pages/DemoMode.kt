@@ -29,6 +29,7 @@ import dev.hyperqcy.protocol.GameConfig
 import dev.hyperqcy.protocol.HearHealth
 import dev.hyperqcy.protocol.NoiseMode
 import dev.hyperqcy.protocol.PairedPhone
+import dev.hyperqcy.protocol.PromptLanguage
 import dev.hyperqcy.protocol.QcyCommandId
 import dev.hyperqcy.protocol.SingleValuePicker
 import dev.hyperqcy.protocol.TouchAction
@@ -183,6 +184,8 @@ fun DemoModeScreen(
                     onOpenTouchCheck = { nav = nav.push(SettingsDestination.TOUCH_CHECK) },
                     onReload = {},
                     available = true,
+                    touchEnabled = state.touchControls,
+                    onTouchEnabled = { state.touchControls = it },
                 )
 
                 SettingsDestination.TOUCH_CHECK -> SettingsTouchCheckPage(
@@ -224,6 +227,7 @@ fun DemoModeScreen(
                     onGameConfig = { enabled, tip ->
                         state.gameConfig = state.gameConfig?.copy(enabled = enabled, tipEnabled = tip)
                     },
+                    deviceName = "QCY H3S",
                 )
 
                 SettingsDestination.SLEEP -> SettingsSleepPage(
@@ -238,6 +242,7 @@ fun DemoModeScreen(
                     balance = state.balance,
                     promptVolume = state.promptVolume,
                     promptVolumeMax = 8,
+                    promptLanguage = state.promptLanguage,
                     musicMode = state.musicMode,
                     spaceAudio = state.spaceAudio,
                     spaceAudioMode = state.spaceAudioMode,
@@ -251,6 +256,7 @@ fun DemoModeScreen(
                     onWind = { state.windDetection = it },
                     onBalance = { state.balance = it },
                     onPromptVolume = { state.promptVolume = it },
+                    onPromptLanguage = { state.promptLanguage = it },
                     onMusicMode = { state.musicMode = it },
                     onSpaceAudio = { state.spaceAudio = it },
                     onSpaceAudioMode = { state.spaceAudioMode = it },
@@ -444,11 +450,13 @@ private class DemoState {
     var gameMode by mutableStateOf<Boolean?>(true)
     var gameConfig by mutableStateOf<GameConfig?>(GameConfig(true, true))
     var sleepMode by mutableStateOf<Boolean?>(true)
+    var touchControls by mutableStateOf<Boolean?>(true)
     var ldac by mutableStateOf<Boolean?>(true)
     var multipoint by mutableStateOf<Boolean?>(true)
     var windDetection by mutableStateOf<Boolean?>(false)
     var balance by mutableStateOf<Int?>(50)
     var promptVolume by mutableStateOf<Int?>(4)
+    var promptLanguage by mutableStateOf<PromptLanguage?>(PromptLanguage.ENGLISH)
     var musicMode by mutableStateOf<Int?>(1)
     var spaceAudio by mutableStateOf<Boolean?>(false)
     var spaceAudioMode by mutableStateOf<Int?>(0)

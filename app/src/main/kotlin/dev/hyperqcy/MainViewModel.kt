@@ -163,6 +163,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val inEarDetection = session.inEarDetection
     val wearDetection = session.wearDetection
     val sleepMode = session.sleepMode
+    val touchControls = session.touchControls
+    val promptLanguage = session.promptLanguage
     val monitor = session.monitor
     val ldac = session.ldac
     val multipoint = session.multipoint
@@ -789,6 +791,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         session.setGameConfig(enabled, tipEnabled)
     }
     fun setSleepMode(enabled: Boolean) = launch { session.setSleepMode(enabled) }
+    fun setTouchControls(enabled: Boolean) = launch { session.setTouchControls(enabled) }
+    fun setPromptLanguage(language: dev.hyperqcy.protocol.PromptLanguage) = launch {
+        session.setPromptLanguage(language)
+    }
     fun setAutoPowerOff(minutes: Int) = launch { session.setAutoPowerOff(minutes) }
 
     /** Command 31: power-off delay after a disconnect (H3S: 5/10/30/60 min or off). */

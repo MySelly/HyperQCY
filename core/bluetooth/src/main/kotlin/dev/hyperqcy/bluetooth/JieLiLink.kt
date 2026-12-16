@@ -186,6 +186,9 @@ class JieLiLink(
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.EQ_PARAMS)))
             sendPaced(RcspFrame.getSysInfo(nextSequence(), JieLiEq.readBody()))
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.JIELI_GAME_MODE)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.GAME_CONFIG)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.ENV_ADAPTATION)))
+            sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.VOICE_NAME)))
             // Newer H3-family firmware answers these custom reads (the H3S probe returned
             // data for 20/29/31/35/36/45/46); older H3 units ACK them empty, harmlessly.
             sendPaced(RcspFrame.custom(nextSequence(), JieLiCommands.read(QcyCommandId.AUTO_POWER_OFF)))
@@ -402,6 +405,22 @@ class JieLiLink(
     /** True when the advertisement (or a probe) identified the new-firmware branch. */
     val usesNewFirmware: Boolean
         get() = newFirmware == true
+
+    /**
+     * Writes the old-firmware sleep / touch-enable toggle through ADV attribute 10.
+     *
+     * The vendor SDK's old-firmware branch (`setSleepMode`) writes `2` for on and `1` for
+     * off via `modifyAdvInfo(10, …)`, the opposite polarity of custom command 16.
+     */
+    suspend fun setAdvSleepMode(enabled: Boolean) {
+        sendPaced(
+            RcspFrame.setAdvInfo(
+                nextSequence(),
+                JieLiAdvInfo.TYPE_SLEEP_MODE,
+                byteArrayOf(if (enabled) 2 else 1),
+            ),
+        )
+    }
 
     /**
      * Asks for the state handshake frames the diagnostic probe wants to observe.

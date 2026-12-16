@@ -33,6 +33,7 @@ import dev.hyperqcy.protocol.NoiseMode
 import dev.hyperqcy.protocol.PairName
 import dev.hyperqcy.protocol.PairedPhone
 import dev.hyperqcy.protocol.PhoneActionStatus
+import dev.hyperqcy.protocol.PromptLanguage
 import dev.hyperqcy.protocol.PromptVolume
 import dev.hyperqcy.protocol.QcyCommand
 import dev.hyperqcy.protocol.QcyCommandId
@@ -196,6 +197,17 @@ class QcySession(context: Context) {
 
     private val _sleepMode = MutableStateFlow<Boolean?>(null)
     val sleepMode: StateFlow<Boolean?> = _sleepMode.asStateFlow()
+
+    /**
+     * Touch controls toggle (panel `touchEnable`, command 16) on models whose panel uses
+     * it — the H3S panel exposes it instead of sleep mode.
+     */
+    private val _touchControls = MutableStateFlow<Boolean?>(null)
+    val touchControls: StateFlow<Boolean?> = _touchControls.asStateFlow()
+
+    /** Prompt language (panel `promptModel`, command 25): English or Chinese. */
+    private val _promptLanguage = MutableStateFlow<PromptLanguage?>(null)
+    val promptLanguage: StateFlow<PromptLanguage?> = _promptLanguage.asStateFlow()
 
     private val _monitor = MutableStateFlow<Boolean?>(null)
     val monitor: StateFlow<Boolean?> = _monitor.asStateFlow()
@@ -1099,9 +1111,31 @@ class QcySession(context: Context) {
         SettingsCommands.inEarDetection(enabled), _inEarDetection, enabled,
     )
 
-    suspend fun setSleepMode(enabled: Boolean) = setToggle(
-        SettingsCommands.sleepMode(enabled), _sleepMode, enabled,
-    )
+    suspend fun setSleepMode(enabled: Boolean) {
+        val link = jieLi
+        if (_transport.value == Transport.JIELI && link != null && !link.usesNewFirmware) {
+            // Old JieLi firmware takes the toggle through ADV attribute 10 (2 on, 1 off).
+            link.setAdvSleepMode(enabled)
+        } else {
+            sendSettings(SettingsCommands.sleepMode(enabled))
+        }
+        _sleepMode.value = enabled
+    }
+
+    suspend fun setTouchControls(enabled: Boolean) {
+        val link = jieLi
+        if (_transport.value == Transport.JIELI && link != null && !link.usesNewFirmware) {
+            link.setAdvSleepMode(enabled)
+        } else {
+            sendSettings(SettingsCommands.sleepMode(enabled))
+        }
+        _touchControls.value = enabled
+    }
+
+    suspend fun setPromptLanguage(language: PromptLanguage) {
+        sendSettings(language.toCommand())
+        _promptLanguage.value = language
+    }
 
     suspend fun setMonitor(enabled: Boolean) = setToggle(
         SettingsCommands.monitor(enabled), _monitor, enabled,
@@ -1576,6 +1610,9 @@ class QcySession(context: Context) {
                     observeReportedName(state.name)
                     state.touchSettings?.let { _touchSettings.value = it }
                     state.balance?.let { _balance.value = Balance(it) }
+                    if (deviceKey.startsWith("h3s")) {
+                        state.sleepMode?.let { _touchControls.value = it }
+                    }
                     state.noise?.let { noise ->
                         noise.noiseModeFor(_reportedName.value ?: deviceKey)?.let { mode ->
                             _noiseMode.value = mode
@@ -1610,6 +1647,7 @@ class QcySession(context: Context) {
         state.touchSettings?.let { _touchSettings.value = it }
         state.balance?.let { _balance.value = Balance(it) }
         state.gameMode?.let { _gameMode.value = it }
+        state.sleepMode?.let { _sleepMode.value = it }
         state.noise?.let { noise ->
             val mode = noise.noiseModeFor(_reportedName.value ?: deviceKey)
             _noiseMode.value = mode
@@ -1678,12 +1716,19 @@ class QcySession(context: Context) {
             QcyCommandId.IN_EAR_DETECTION ->
                 ToggleCommand.isOn(payload)?.let { _inEarDetection.value = it }
 
-            // The H3S panel has no sleep mode; its command 16 answer is a stale default and
-            // writes are ignored, so the row stays hidden instead of promising a feature.
+            // The H3S panel calls command 16 "touchEnable" (gesture controls) rather than
+            // sleep mode, so its answer feeds the Touch controls page instead.
             QcyCommandId.SLEEP_MODE ->
                 ToggleCommand.isOn(payload)?.let {
-                    if (!deviceKey.startsWith("h3s")) _sleepMode.value = it
+                    if (deviceKey.startsWith("h3s")) {
+                        _touchControls.value = it
+                    } else {
+                        _sleepMode.value = it
+                    }
                 }
+
+            QcyCommandId.VOICE_NAME ->
+                PromptLanguage.decode(payload)?.let { _promptLanguage.value = it }
 
             QcyCommandId.MONITOR ->
                 ToggleCommand.isOn(payload)?.let { _monitor.value = it }
@@ -1870,6 +1915,8 @@ class QcySession(context: Context) {
         _inEarDetection.value = null
         _wearDetection.value = null
         _sleepMode.value = null
+        _touchControls.value = null
+        _promptLanguage.value = null
         _monitor.value = null
         _ldac.value = null
         _multipoint.value = null

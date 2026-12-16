@@ -121,6 +121,34 @@ class JieLiProtocolTest {
     }
 
     @Test
+    fun `adv parse decodes the old firmware sleep attribute`() {
+        // Old JieLi polarity: 2 = on, 1 = off (T13 probe reported 10=02).
+        assertEquals(true, JieLiAdvInfo.parse(byteArrayOf(2, 10, 2)).sleepMode)
+        assertEquals(false, JieLiAdvInfo.parse(byteArrayOf(2, 10, 1)).sleepMode)
+        assertNull(JieLiAdvInfo.parse(byteArrayOf(2, 10, 9)).sleepMode)
+    }
+
+    @Test
+    fun `prompt language command and decode use the panel ASCII codes`() {
+        val command = PromptLanguage.CHINESE.toCommand()
+        assertEquals(QcyCommandId.VOICE_NAME, command.id)
+        assertArrayEquals(byteArrayOf(0x4A, 0x4C, 0x30, 0x31), command.payload)
+        assertEquals(
+            PromptLanguage.ENGLISH,
+            PromptLanguage.decode(byteArrayOf(0x4A, 0x4C, 0x30, 0x30, 0)),
+        )
+        assertEquals(
+            PromptLanguage.CHINESE,
+            PromptLanguage.decode(byteArrayOf(0x4A, 0x4C, 0x30, 0x31)),
+        )
+        assertEquals(
+            PromptLanguage.ENGLISH,
+            PromptLanguage.decode("WQ00".toByteArray(Charsets.US_ASCII)),
+        )
+        assertNull(PromptLanguage.decode(byteArrayOf(1, 2)))
+    }
+
+    @Test
     fun `adv parse decodes the game mode attribute`() {
         // T13 ANC probe: len 2, type 5, value 0x02 = on; 0x01 is off.
         val on = JieLiAdvInfo.parse(byteArrayOf(2, 5, 2))
