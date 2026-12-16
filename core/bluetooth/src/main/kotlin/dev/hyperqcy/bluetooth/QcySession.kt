@@ -1476,14 +1476,22 @@ class QcySession(context: Context) {
         if (packet.isCommand) return
         when (packet.opCode) {
             RcspFrame.OPCODE_CUSTOM -> {
-                JieLiCommands.battery(packet.payload)?.let(::publishBattery)
-                JieLiCommands.ancSetting(packet.payload)?.let { applySetting(it) }
-                val response = JieLiCommands.parseResponse(packet.payload)
-                if (response != null) {
-                    applyFeatureResponse(response.command, response.data)
-                } else if (touchTestActive && packet.payload.size == 1) {
-                    // Some firmware pushes cmd-13 reports bare, without the `[cmd][len]` head.
-                    TouchTest.decodeReport(packet.payload)?.let { reportTouchTest(it) }
+                val payload = packet.payload
+                // Some firmware pushes cmd-13 test-mode reports bare, without the
+                // `[cmd][len]` head (a single byte), or as `[0D, value]`. They must be
+                // checked before the generic `[cmd][len][data]` parser: that parser
+                // accepts any non-empty payload and would swallow the report as an
+                // unknown command id.
+                val touch = if (touchTestActive) decodeTouchReport(payload) else null
+                if (touch != null) {
+                    reportTouchTest(touch)
+                } else {
+                    JieLiCommands.battery(payload)?.let(::publishBattery)
+                    JieLiCommands.ancSetting(payload)?.let { applySetting(it) }
+                    val response = JieLiCommands.parseResponse(payload)
+                    if (response != null) {
+                        applyFeatureResponse(response.command, response.data)
+                    }
                 }
             }
 
@@ -1493,25 +1501,46 @@ class QcySession(context: Context) {
                 // acknowledges a write with the same attribute body.
                 JieLiEq.parse(packet.payload)?.let { _classicEq.value = it }
 
-            RcspFrame.OPCODE_GET_ADV_INFO -> if (h3) {
-                H3Commands.batteryPercent(packet.payload)
-                    ?.let { publishBattery(BatteryStatus.aggregate(it)) }
-                // The H3 answers the same `[len][type][value]` triples; pick up its touch
-                // map and noise state when it includes them instead of dropping the packet.
-                val state = JieLiAdvInfo.parse(packet.payload)
-                observeReportedName(state.name)
-                state.touchSettings?.let { _touchSettings.value = it }
-                state.balance?.let { _balance.value = Balance(it) }
-                state.noise?.let { noise ->
-                    noise.noiseMode?.let { mode ->
-                        _noiseMode.value = mode
-                        _ancSetting.value = AncSetting(mode, level = noise.levelPercent)
+            RcspFrame.OPCODE_GET_ADV_INFO -> {
+                // A test-mode report may also arrive on the status/ADV opcode.
+                val touch = if (touchTestActive) decodeTouchReport(packet.payload) else null
+                if (touch != null) {
+                    reportTouchTest(touch)
+                } else if (h3) {
+                    H3Commands.batteryPercent(packet.payload)
+                        ?.let { publishBattery(BatteryStatus.aggregate(it)) }
+                    // The H3 answers the same `[len][type][value]` triples; pick up its touch
+                    // map and noise state when it includes them instead of dropping the packet.
+                    val state = JieLiAdvInfo.parse(packet.payload)
+                    observeReportedName(state.name)
+                    state.touchSettings?.let { _touchSettings.value = it }
+                    state.balance?.let { _balance.value = Balance(it) }
+                    state.noise?.let { noise ->
+                        noise.noiseMode?.let { mode ->
+                            _noiseMode.value = mode
+                            _ancSetting.value = AncSetting(mode, level = noise.levelPercent)
+                        }
                     }
+                } else {
+                    applyAdvState(JieLiAdvInfo.parse(packet.payload))
                 }
-            } else {
-                applyAdvState(JieLiAdvInfo.parse(packet.payload))
             }
         }
+    }
+
+    /**
+     * Decodes a cmd-13 test-mode report regardless of framing: a bare byte, `[0D, value]`
+     * without a length byte, or the full `[0D, 1, value]` custom response.
+     */
+    private fun decodeTouchReport(payload: ByteArray): Int? = when {
+        payload.size == 1 -> TouchTest.decodeReport(payload)
+        payload.size == 2 && (payload[0].toInt() and 0xFF) == QcyCommandId.TEST_MODE ->
+            payload[1].toInt() and 0xFF
+        payload.size == 3 &&
+            (payload[0].toInt() and 0xFF) == QcyCommandId.TEST_MODE &&
+            (payload[1].toInt() and 0xFF) == 1 ->
+            payload[2].toInt() and 0xFF
+        else -> null
     }
 
     private fun applyAdvState(state: AdvState) {
