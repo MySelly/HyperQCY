@@ -22,19 +22,24 @@ Controls, each shown only where the headset reports it:
 
 - **Status** — battery of both earbuds / headband and the charging case, firmware version
 - **Noise** — ANC / transparency / off, cancellation level and settings, AI noise cancellation
-  (state, saved profiles, preview), environmental adaptation, wind-noise reduction, focus mode
+  (state, saved profiles, preview), environmental adaptation (Off/Weak/Medium/Strong),
+  wind-noise reduction, focus mode
 - **Sound** — parametric equaliser (v1 and v2 data, per-ear bands, custom bands, preset count)
   and, on models whose panel defines no parametric EQ (the T13 ANC among them), the JieLi SDK
-  ten-band graphic equaliser with presets and a custom curve,
+  ten-band graphic equaliser with presets, a custom curve and a **Master gain** offset that
+  shifts all ten bands together, **community EQ sharing** (export/import an `HQE1-` code that
+  carries only the equaliser, converted to whichever equaliser the receiving headset reports),
   **AutoEQ correction profiles** fitted to whichever equaliser the headset reports,
-  music mode, spatial audio and its panel-defined mode, play mode, balance, volume, hearing health
+  music mode (including the T13 ANC's), spatial audio and its panel-defined mode, play mode,
+  balance, volume, hearing health
 - **Controls** — touch mapping for single/double/triple/long presses on both earbuds, head
-  gestures, touch check, auto play/pause
+  gestures, touch check, touch controls on/off switch, auto play/pause
 - **Detection** — wear detection, in-ear detection and sensitivity, earbuds fitting check
-- **Modes** — game mode (with tip settings) / low-latency audio, sleep mode, monitor
+- **Modes** — game mode (with tip settings; on the H3S the second option is Game sound effect
+  and toggling game mode restarts the headset) / low-latency audio, sleep mode, monitor
 - **Connectivity** — LDAC, multipoint, pairing name, paired phones, low-latency codec toggle
 - **Hardware** — LED indicator, light effect, case light / find-my-earbuds flash, prompt volume,
-  auto power off, standby
+  voice prompt language (English/Chinese), auto power off, standby
 - **Alarms** — on-headset alarms with time sync
 - **Housekeeping** — factory reset, clear pairing, reset to defaults
 
@@ -64,11 +69,22 @@ core/bluetooth      scanning, GATT connection and a high-level device session
 Screens use a small design-system facade (`ui/designsystem`) rather than a component family
 directly. The facade forwards to the [ZeroUI](https://github.com/yukonga/ZeroUI) kit, which
 renders either Miuix (HyperOS-style) or Material 3; **Appearance** switches between them at
-runtime. That page also carries the rest of the look: system/light/dark, true black, accent
-colour and palette, glass material, interface scale, list density, title bar, corner shape,
-elastic scroll, dialog placement, motion, haptics and the display refresh rate. Every choice is
-remembered, and **Share appearance** copies them as a code another install can paste back. Both
-component families are published from the same kit, so screens stay free of either component API.
+runtime. That page also carries the rest of the look: system/light/dark and pure black,
+dynamic colour, accent colour and palette style, advanced material (frosted glass, liquid glass
+and HyperOS glass, with glass intensity), interface scale, list density, title bar and its
+blur, squircle corners, elastic scroll, dialog placement, motion and page transitions, haptics
+and the display refresh rate, which is applied to the window. Liquid glass also covers sliders,
+and the equaliser bands use a side-by-side vertical slider board. Every choice is remembered,
+and **Share appearance** / **Apply a code** / **Reset appearance** move the look between
+installs. Navigation supports predictive back — the previous page shows under the gesture — and
+remembers the scroll position when returning to a page. Conflicting audio combinations
+(LDAC/Multipoint, Spatial audio/LDAC) warn before being enabled. Both component families are
+published from the same kit, so screens stay free of either component API.
+
+**Demo mode** opens from the Bluetooth picker and walks the whole settings tree with sample
+QCY H3S data and no Bluetooth. Toggles, sliders, EQ presets, alarms and pairing actions edit
+local-only state, while appearance and language changes apply to the real app. The launcher icon
+is a day/night-adaptive monochrome QCY logo.
 
 UI strings are keyed by their English source text and translated at the facade, so an
 untranslated literal simply falls back to English. **About → Language** offers System, English
@@ -96,21 +112,35 @@ JieLi RCSP instead: frames are `FE DC BA <flags> <opcode> <len> <body> EF`, carr
 service `A002` (write `00000001`, notify `00000002`). QCY's own settings ride on the
 `CUSTOM` opcode (255) as `[cmd][len][data…]`, with reads requested as `FE 01 <cmd>`.
 Older firmware instead exposes state through ADV info attributes (`GET/SET_ADV_INFO`):
-battery is type 0, the current noise mode is type 11 (`mode`, then min/max/current gain),
-and attributes are packed as `[len = data.size + 1][type][data…]`.
+battery is type 0, the device name type 1, the button map type 2, game mode type 5 (1 off,
+2 on), sleep/touch enable type 10 (2 on, 1 off), the current noise mode type 11 (`mode`, then
+min/max/current gain) and balance type 12 (`0x32` = centre). Attributes are packed as
+`[len = data.size + 1][type][data…]`. Noise values are mapped per model: generic firmware uses
+0 off / 1 ANC / 2 transparency / 3 adaptive ANC, while the T13 ANC family uses `0x41` ANC,
+3 transparency and 2 off, matching the headset's own numbering (including the off state it
+enters automatically when only one earbud is worn).
 
 The identifiers and command semantics were derived from the publicly distributed QCY
-Android app (version 4.0.7) and are documented in `core/protocol`. The app uses command 32
-and 34 for v1/v2 parametric EQ data, command 43 for new JieLi touch mappings, and ADV-info
-type 2 on older JieLi firmware. Models without a panel-defined parametric EQ keep their curve in
-the JieLi SDK equaliser instead, which the app reads and writes on `GET_SYS_INFO` /
-`SET_SYS_INFO` (opcodes 7/8): the read body is `FF 00 00 00 10`, the write and report body is
-`FF 0C 04 <mode> <ten signed dB gains>`, `-1` selects the user curve and a preset index sends
-`0x7F` for every band. On A001, button functions are unframed (button id, function
-id) pairs on characteristic `0000000D`; firmware that lacks it uses one characteristic per
-gesture (`00000001`…`0000000A`) holding a single function byte, both readable and writable.
-Space-audio mode (command 91) and play mode (command 55) are single-byte values whose meaning
-the headset's control panel defines.
+Android app (version 4.0.7) and, for the H3S panel, QCY Audio 1.2.3, and are documented in
+`core/protocol`. The app uses command 32 and 34 for v1/v2 parametric EQ data, command 43 for
+new JieLi touch mappings, command 16 for the touch-controls on/off switch (1 on, 2 off on new
+JieLi firmware; ADV type 10 on older firmware), command 25 for voice prompt language (`JL00`
+English, `JL01` Chinese; `WQ00`/`WQ01` also accepted on read), command 74 for the game-mode
+config blob `[enabled, tipEnabled]`, command 50 for environment adaptation, and ADV-info
+type 2 on older JieLi firmware. Game mode on old JieLi firmware goes through ADV type 5; the T13
+ANC exposes both music mode (command 46) and game mode. Models without a panel-defined
+parametric EQ keep their curve in the JieLi SDK equaliser instead, which the app reads and
+writes on `GET_SYS_INFO` / `SET_SYS_INFO` (opcodes 7/8): the read body is `FF 00 00 00 10`,
+the write and report body is `FF 0C 04 <mode> <ten signed dB gains>`, `-1` selects the user
+curve and a preset index sends `0x7F` for every band. The SDK equaliser has no master-gain
+field, so Sound shows a **Master gain** slider on those models: it shifts every band by the
+chosen offset (clamped to ±6 dB on the T13 ANC and ±8 dB elsewhere) and writes the result as
+the user curve, starting from the panel's preset curve when a preset is selected; choosing a
+preset, resetting, applying AutoEQ or reconnecting resets it. On A001, button functions are
+unframed (button id, function id) pairs on characteristic `0000000D`; firmware that lacks it
+uses one characteristic per gesture (`00000001`…`0000000A`) holding a single function byte,
+both readable and writable. Space-audio mode (command 91) and play mode (command 55) are
+single-byte values whose meaning the headset's control panel defines.
 
 **AutoEQ.** Sound → AutoEQ bundles AutoEq's published parametric correction curves for QCY
 models (`core/protocol/…/autoeq`). The app evaluates the profile's biquad chain with AutoEq's own
@@ -135,14 +165,27 @@ against the target response) so every panel band is editable. Balance uses the v
 percentage scale with 50 centred; the touch picker lists only the functions the model's panel
 offers (H3: ids 0–7; T13 ANC: ids 0–7 plus `0A`, shown as "ANC mode").
 
-The H3S panel (captured 2026-12-15) widened that model handling: its ANC scenes are
-Adaptive/Outdoor/Commuting/Indoor/Anti-wind with `Indoor` and `Outdoor` on the ids the H3 uses
-for `Noisy` and `Indoor`, its parametric presets run 1–6 plus Spatial Sound (10), Soft Dive
-(15), Original Sound Enhancement (16) and Pure Vocal (17) with per-band filter types, and its
-balance lives in ADV attribute 12 (`0x32` = centre) while command 22 stays silent. The H3S
-also names itself only after connecting (ADV attribute 1), so model-specific tables are keyed
-off that reported name, not the scan result. Command 31 is exposed as **Power off after
-disconnect** (5/10/30/60 minutes or off).
+The H3S panel (captured 2026-12-15 and refreshed from QCY Audio 1.2.3, 2026-12-17) widened
+that model handling: its ANC scenes are Adaptive/Outdoor/Commuting/Indoor/Anti-wind with
+`Indoor` and `Outdoor` on the ids the H3 uses for `Noisy` and `Indoor`, its parametric presets
+are Default, Pop, Bass, Rock, Soft and Classic (1–6), Spatial Sound (10) and Game (13), plus
+Custom (8), with per-band filter types (peaking, low/high shelf) and the panel's master gain
+(-8.5 dB, -7.0 dB for Soft), and its balance lives in ADV attribute 12 (`0x32` = centre) while
+command 22 stays silent. The H3S also adds a **Touch controls** switch, **Game sound effect**
+as the second Game mode option (toggling game mode restarts the headset automatically),
+**Prompt language** (English/Chinese) and environment adaptation levels
+Off/Weak/Medium/Strong. The H3S also names itself only after connecting (ADV attribute 1), so
+model-specific tables are keyed off that reported name, not the scan result. Command 31 is
+exposed as **Power off after disconnect** (5/10/30/60 minutes or off).
+
+**Community EQ sharing.** Sound → Community exports the current equaliser as an `HQE1-`
+URL-safe Base64 code and imports a friend's code. The payload carries only the curve — model
+label, kind (parametric or graphic), master gain and bands — never noise, button, game or other
+headset settings. On import the curve is fitted to whatever equaliser the connected headset
+reports: parametric headsets get the exact bands (a graphic curve is sampled onto their
+frequencies), and the SDK graphic equaliser gets ten octave-band gains resampled from the
+response, shifted down as a group if it exceeds the headset's gain limit. Importing replaces
+the current curve and clears a saved AutoEQ profile.
 
 ## Building
 
@@ -238,6 +281,17 @@ from the page. Run the probe, change a single setting on the headset, run it aga
 changed row names the command id or ADV attribute that setting lives in. Together these
 show what a model really supports, which is what makes features such as sleep mode or a button
 map detectable on hardware the official app drives from a server-side panel.
+
+**USB probe.** **Device → USB probe** is a read-only diagnostic for a headset plugged in over
+USB-C. It lists USB devices and their interfaces/endpoints and can generate a **USB probe
+report** saved to Download/HyperQCY as `usb-probe-*.txt` (with Copy and Share buttons). The
+report includes the device and configuration descriptors verbatim, every interface and
+endpoint, the HID report descriptor and its main-item summary, read-only GET_REPORT attempts
+and a 4-second interrupt-IN listen for HID input (using `UsbRequest`) while the user presses
+headset buttons. It sends no output reports or SET_REPORT writes. On the H3S the exposed
+interfaces are standard UAC1 audio (playback and microphone) and a HID consumer-control
+interface whose undefined input/output reports returned no data, so ANC, EQ and other settings
+are not reachable over USB and remain on the Bluetooth LE GATT control path.
 
 Some headsets expose two Bluetooth identities: their classic audio name (for example `QCY H3`)
 and a vendor control endpoint (`QCY H3 app`). The scan list shows both, labelled **Media audio**

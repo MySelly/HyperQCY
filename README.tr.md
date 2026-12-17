@@ -22,20 +22,24 @@ Kontroller, her biri yalnızca kulaklık bildirdiğinde gösterilir:
 
 - **Durum** — iki kulakçığın / baş bandının ve şarj kutusunun pili, yazılım sürümü
 - **Gürültü** — ANC / şeffaflık / kapalı, gürültü azaltma düzeyi ve ayarları, yapay zekâ gürültü
-  azaltma (durum, kayıtlı profiller, önizleme), ortam uyarlaması, rüzgâr gürültüsü azaltma,
-  odak modu
+  azaltma (durum, kayıtlı profiller, önizleme), ortam uyarlaması (Kapalı/Zayıf/Orta/Güçlü),
+  rüzgâr gürültüsü azaltma, odak modu
 - **Ses** — parametrik ekolayzer (v1 ve v2 verisi, kulak başına bantlar, özel bantlar, ön ayar
   sayısı) ve panelinde parametrik EQ tanımlı olmayan modellerde (T13 ANC de bunlardan biri)
-  ön ayarlı ve özel eğri destekli JieLi SDK on bantlı grafik ekolayzer,
-  kulaklığın bildirdiği ekolayzere uyarlanmış **AutoEQ düzeltme profilleri**,
-  müzik modu, uzamsal ses ve panel tanımlı modu, oynatma modu, denge, ses düzeyi, işitme sağlığı
+  ön ayarlı, özel eğri destekli ve on bandın tamamını birlikte kaydıran bir **Ana kazanç**
+  ofseti bulunan JieLi SDK on bantlı grafik ekolayzer, **topluluk EQ paylaşımı** (yalnızca
+  ekolayzeri taşıyan `HQE1-` kodunu dışa/içe aktarma; alan kulaklığın bildirdiği ekolayzere
+  dönüştürülür), kulaklığın bildirdiği ekolayzere uyarlanmış **AutoEQ düzeltme profilleri**,
+  müzik modu (T13 ANC'ninki dahil), uzamsal ses ve panel tanımlı modu, oynatma modu, denge,
+  ses düzeyi, işitme sağlığı
 - **Kontroller** — her iki kulakçıkta tek/çift/üçlü/uzun basış için dokunma eşlemesi, kafa
-  hareketleri, dokunma testi, otomatik oynat/duraklat
+  hareketleri, dokunma testi, dokunma kontrolleri açma/kapama anahtarı, otomatik oynat/duraklat
 - **Algılama** — takma algılama, kulak içi algılama ve hassasiyeti, kulakçık oturma kontrolü
-- **Modlar** — oyun modu (ipuçlarıyla) / düşük gecikmeli ses, uyku modu, izleme
+- **Modlar** — oyun modu (ipuçlarıyla; H3S'te ikinci seçenek Oyun ses efekti'dir ve oyun
+  modunu açıp kapatmak kulaklığı yeniden başlatır) / düşük gecikmeli ses, uyku modu, izleme
 - **Bağlantı** — LDAC, çoklu bağlantı, eşleşme adı, eşleşmiş telefonlar, düşük gecikmeli kodek
 - **Donanım** — LED göstergesi, ışık efekti, kutu ışığı / kulakçığımı bul flaşı, uyarı sesi
-  düzeyi, otomatik kapanma, bekleme
+  düzeyi, sesli istem dili (İngilizce/Çince), otomatik kapanma, bekleme
 - **Alarmlar** — zaman eşitlemeli kulaklık içi alarmlar
 - **Bakım** — fabrika ayarlarına dönüş, eşleşmeyi temizleme, varsayılanlara sıfırlama
 
@@ -65,11 +69,22 @@ core/bluetooth      tarama, GATT bağlantısı ve üst düzey cihaz oturumu
 Ekranlar bir bileşen ailesine doğrudan bağlanmak yerine küçük bir tasarım sistemi cephesi
 (`ui/designsystem`) kullanır. Cephe [ZeroUI](https://github.com/yukonga/ZeroUI) kitine yönlendirir;
 kit ya Miuix (HyperOS tarzı) ya da Material 3 çizer; **Görünüm** çalışma anında ikisi arasında
-geçiş yapar. Aynı sayfa görünümün geri kalanını da taşır: sistem/açık/koyu, saf siyah, vurgu rengi
-ve palet, cam malzeme, arayüz ölçeği, liste yoğunluğu, başlık çubuğu, köşe biçimi, esnek kaydırma,
-iletişim kutusu konumu, hareket, dokunsal geri bildirim ve ekran yenileme hızı. Her seçim hatırlanır
-ve **Görünümü paylaş** bunları başka bir kurulumun yapıştırabileceği bir kod olarak kopyalar. İki
-aile de aynı kittan yayımlandığı için ekranlar iki bileşen API'sinden de bağımsız kalır.
+geçiş yapar. Aynı sayfa görünümün geri kalanını da taşır: sistem/açık/koyu ve saf siyah, dinamik
+renk, vurgu rengi ve palet stili, gelişmiş malzeme (buzlu cam, sıvı cam ve HyperOS camı, cam
+yoğunluğuyla), arayüz ölçeği, liste yoğunluğu, başlık çubuğu ve bulanıklığı, squircle köşeler,
+esnek kaydırma, iletişim kutusu konumu, hareket ve sayfa geçişleri, dokunsal geri bildirim ve
+pencereye uygulanan ekran yenileme hızı. Sıvı cam kaydırıcıları da kapsar; ekolayzer bantları
+yan yana dikey bir kaydırıcı tahtası kullanır. Her seçim hatırlanır;
+**Görünümü paylaş** / **Kod uygula** / **Görünümü sıfırla** görünümü kurulumlar arasında taşır.
+Gezinme öngörülü geri hareketini destekler — bir önceki sayfa hareketin altında görünür — ve bir
+sayfaya dönüldüğünde kaydırma konumunu hatırlar. Çakışan ses birleşimleri (LDAC/Multipoint,
+Uzamsal ses/LDAC) etkinleştirilmeden önce uyarır. İki aile de aynı kittan yayımlandığı için
+ekranlar iki bileşen API'sinden de bağımsız kalır.
+
+**Demo modu** Bluetooth seçiciden açılır ve tüm ayarlar ağacını örnek QCY H3S verisiyle,
+Bluetooth olmadan gezdirir. Anahtarlar, kaydırıcılar, EQ ön ayarları, alarmlar ve eşleştirme
+eylemleri yalnızca yerel durumu değiştirir; görünüm ve dil değişiklikleri gerçek uygulamaya
+uygulanır. Başlatıcı simgesi gündüz/gece uyarlanan tek renkli bir QCY logosudur.
 
 Arayüz metinleri İngilizce kaynak metinleriyle anahtarlanır ve cephede çevrilir; çevrilmemiş bir
 metin basitçe İngilizceye döner. **Hakkında → Dil** Sistem, English ve Türkçe seçeneklerini sunar.
@@ -95,21 +110,37 @@ sürülür: çerçeveler `FE DC BA <flags> <opcode> <len> <body> EF` biçiminded
 üzerinden taşınır (yazma `00000001`, bildirim `00000002`). QCY'nin kendi ayarları `CUSTOM`
 işlem kodu (255) üzerinden `[cmd][len][data…]` olarak taşınır; okumalar `FE 01 <cmd>` olarak
 istenir. Eski yazılımlar durumu bunun yerine ADV bilgi öznitelikleriyle (`GET/SET_ADV_INFO`)
-açar: pil tip 0'dır, geçerli gürültü modu tip 11'dir (`mode`, ardından min/maks/geçerli kazanç)
-ve öznitelikler `[len = veri boyutu + 1][tip][veri…]` olarak paketlenir.
+açar: pil tip 0, cihaz adı tip 1, düğme eşlemesi tip 2, oyun modu tip 5 (1 kapalı, 2 açık),
+uyku/dokunma etkinleştirme tip 10 (2 açık, 1 kapalı), geçerli gürültü modu tip 11 (`mode`,
+ardından min/maks/geçerli kazanç) ve denge tip 12 (`0x32` = merkez) değerleridir. Öznitelikler
+`[len = veri boyutu + 1][tip][veri…]` olarak paketlenir. Gürültü değerleri modele göre
+eşlenir: genel yazılım 0 kapalı / 1 ANC / 2 şeffaflık / 3 uyarlanabilir ANC kullanır; T13 ANC
+ailesi ise `0x41` ANC, 3 şeffaflık ve 2 kapalı kullanır ve kulaklığın kendi numaralandırmasıyla
+eşleşir (yalnızca bir kulakçık takıldığında otomatik girdiği kapalı durumu dahil).
 
 Tanımlayıcılar ve komut anlamları, kamuya dağıtılan QCY Android uygulamasından (sürüm 4.0.7)
-türetilmiştir ve `core/protocol` içinde belgelenmiştir. Uygulama, v1/v2 parametrik EQ verisi için
-32 ve 34 numaralı komutları, yeni JieLi dokunma eşlemeleri için 43 numaralı komutu ve eski JieLi
-yazılımlarında ADV bilgi tip 2'yi kullanır. Panelinde parametrik EQ tanımlı olmayan modeller
-eğrilerini bunun yerine JieLi SDK ekolayzerinde tutar; uygulama bunu `GET_SYS_INFO` /
-`SET_SYS_INFO` (işlem kodları 7/8) üzerinden okur ve yazar: okuma gövdesi `FF 00 00 00 10`,
-yazma ve bildirim gövdesi `FF 0C 04 <mode> <on işaretli dB kazancı>` biçimindedir; `-1` kullanıcı
-eğrisini seçer ve bir ön ayar indeksi her bant için `0x7F` gönderir. A001'de düğme işlevleri
-`0000000D` özelliği üzerinde çerçevesiz (düğme kimliği, işlev kimliği) çiftleridir; bu özelliği
-taşımayan yazılımlar hareket başına tek bir özellik (`00000001`…`0000000A`) kullanır ve tek bir
-işlev baytı tutar; ikisi de okunabilir ve yazılabilir. Uzamsal ses modu (komut 91) ve oynatma
-modu (komut 55), anlamı kulaklığın kontrol paneli tarafından tanımlanan tek baytlık değerlerdir.
+ve H3S paneli için QCY Audio 1.2.3'ten türetilmiştir ve `core/protocol` içinde belgelenmiştir.
+Uygulama, v1/v2 parametrik EQ verisi için 32 ve 34 numaralı komutları, yeni JieLi dokunma
+eşlemeleri için 43 numaralı komutu, dokunma kontrolleri açma/kapama anahtarı için 16 numaralı
+komutu (yeni JieLi yazılımında 1 açık, 2 kapalı; eski yazılımda ADV tip 10), sesli istem dili
+için 25 numaralı komutu (`JL00` İngilizce, `JL01` Çince; okumada `WQ00`/`WQ01` de kabul
+edilir), oyun modu yapılandırma verisi `[enabled, tipEnabled]` için 74 numaralı komutu, ortam
+uyarlaması için 50 numaralı komutu ve eski JieLi yazılımlarında ADV bilgi tip 2'yi kullanır.
+Eski JieLi yazılımında oyun modu ADV tip 5 üzerinden gider; T13 ANC hem müzik modunu (komut 46)
+hem oyun modunu açığa çıkarır. Panelinde parametrik EQ tanımlı olmayan modeller eğrilerini
+bunun yerine JieLi SDK ekolayzerinde tutar; uygulama bunu `GET_SYS_INFO` / `SET_SYS_INFO`
+(işlem kodları 7/8) üzerinden okur ve yazar: okuma gövdesi `FF 00 00 00 10`, yazma ve bildirim
+gövdesi `FF 0C 04 <mode> <on işaretli dB kazancı>` biçimindedir; `-1` kullanıcı eğrisini seçer
+ve bir ön ayar indeksi her bant için `0x7F` gönderir. SDK ekolayzerinde ana kazanç alanı
+olmadığı için Ses sayfası bu modellerde bir **Ana kazanç** kaydırıcısı gösterir: seçilen ofset
+kadar her bandı kaydırır (T13 ANC'de ±6 dB, diğerlerinde ±8 dB ile sınırlanır) ve sonucu
+kullanıcı eğrisi olarak yazar; bir ön ayar seçiliyken panelin ön ayar eğrisinden başlar. Ön ayar
+seçmek, sıfırlamak, AutoEQ uygulamak veya yeniden bağlanmak kaydırıcıyı sıfırlar. A001'de düğme
+işlevleri `0000000D` özelliği üzerinde çerçevesiz (düğme kimliği, işlev kimliği) çiftleridir; bu
+özelliği taşımayan yazılımlar hareket başına tek bir özellik (`00000001`…`0000000A`) kullanır
+ve tek bir işlev baytı tutar; ikisi de okunabilir ve yazılabilir. Uzamsal ses modu (komut 91)
+ve oynatma modu (komut 55), anlamı kulaklığın kontrol paneli tarafından tanımlanan tek baytlık
+değerlerdir.
 
 **AutoEQ.** Ses → AutoEQ, AutoEq'in QCY modelleri için yayımladığı parametrik düzeltme
 eğrilerini paketler (`core/protocol/…/autoeq`). Uygulama, profilin biquad zincirini AutoEq'in
@@ -136,14 +167,28 @@ tepkiye karşı Gauss–Seidel geçişleri) ve böylece panelin her bandı düze
 sunduğu işlevleri listeler (H3: kimlikler 0–7; T13 ANC: kimlikler 0–7 ve `0A`, "ANC modu" olarak
 gösterilir).
 
-H3S paneli (2026-12-15'te yakalandı) bu model işleyişini genişletti: ANC sahneleri
-Uyarlanabilir/Açık hava/İşe gidip gelme/Kapalı havada/Rüzgar önleyici olup `Kapalı havada` ve
-`Açık hava`, H3'ün `Gürültülü` ve `Kapalı havada` için kullandığı kimliklerdedir; parametrik ön
-ayarları 1–6 ile Uzamsal Ses (10), Yumuşak Dalış (15), Orijinal Ses Geliştirme (16) ve Saf Vokal
-(17) aralığındadır ve bant başına filtre türü taşır; dengesi ise ADV özniteliği 12'de
-(`0x32` = merkez) yaşar, komut 22 sessizdir. H3S ayrıca adını ancak bağlandıktan sonra bildirir
-(ADV özniteliği 1), bu yüzden model tabloları tarama sonucuna değil bildirilen ada göre seçilir.
-Komut 31, **Bağlantı kesildikten sonra kapanma** olarak sunulur (5/10/30/60 dakika veya kapalı).
+H3S paneli (2026-12-15'te yakalandı ve 2026-12-17'de QCY Audio 1.2.3'ten yenilendi) bu model
+işleyişini genişletti: ANC sahneleri Uyarlanabilir/Açık hava/İşe gidip gelme/Kapalı havada/Rüzgar
+önleyici olup `Kapalı havada` ve `Açık hava`, H3'ün `Gürültülü` ve `Kapalı havada` için
+kullandığı kimliklerdedir; parametrik ön ayarları Varsayılan, Pop, Bas, Rock, Yumuşak ve Klasik
+(1–6), Uzamsal Ses (10) ve Oyun (13) ile Özel (8)'dir; bant başına filtre türleri (tepe,
+alçak/yüksek raf) ve panelin ana kazancını (-8,5 dB, Yumuşak için -7,0 dB) taşır. Dengesi ise
+ADV özniteliği 12'de (`0x32` = merkez) yaşar, komut 22 sessizdir. H3S ayrıca **Dokunma
+kontrolleri** anahtarı, Oyun modu ikinci seçeneği olarak **Oyun ses efekti** (oyun modunu açıp
+kapatmak kulaklığı otomatik olarak yeniden başlatır), **İstem dili** (İngilizce/Çince) ve
+Kapalı/Zayıf/Orta/Güçlü ortam uyarlaması düzeylerini ekler. H3S ayrıca adını ancak bağlandıktan
+sonra bildirir (ADV özniteliği 1), bu yüzden model tabloları tarama sonucuna değil bildirilen ada
+göre seçilir. Komut 31, **Bağlantı kesildikten sonra kapanma** olarak sunulur (5/10/30/60 dakika
+veya kapalı).
+
+**Topluluk EQ paylaşımı.** Ses → Topluluk, geçerli ekolayzeri `HQE1-` URL güvenli Base64 kodu
+olarak dışa aktarır ve bir arkadaşın kodunu içe aktarır. Veri yalnızca eğriyi taşır — model
+etiketi, tür (parametrik veya grafik), ana kazanç ve bantlar — gürültü, düğme, oyun veya diğer
+kulaklık ayarlarını asla. İçe aktarımda eğri, bağlı kulaklığın bildirdiği ekolayzere uydurulur:
+parametrik kulaklıklar tam bantları alır (grafik eğri frekanslarına örneklenir), SDK grafik
+ekolayzeri ise tepkiden yeniden örneklenmiş on oktav bandı kazancı alır ve kulaklığın kazanç
+sınırını aşarsa grup olarak aşağı kaydırılır. İçe aktarmak mevcut eğrinin yerine geçer ve
+kaydedilmiş AutoEQ profilini siler.
 ## Derleme
 
 Gereksinimler: JDK 21 ve API 37.2 kurulu bir Android SDK.
@@ -240,6 +285,17 @@ rapor karşılaştırılabilir. Taramayı çalıştırın, kulaklıkta tek bir a
 söyler. Bunlar bir arada bir modelin gerçekte neyi desteklediğini gösterir; resmî uygulamanın
 sunucu tarafı bir panelden sürdüğü donanımda uyku modu veya düğme eşlemesi gibi özellikleri
 algılanabilir kılan da budur.
+
+**USB taraması.** **Cihaz → USB taraması**, USB-C kabloyla bağlanan bir kulaklık için salt
+okunur bir tanılamadır. USB cihazlarını ve arayüz/uç noktalarını listeler ve İndirilenler/HyperQCY
+klasörüne `usb-probe-*.txt` olarak kaydedilen bir **USB tarama raporu** oluşturabilir (Kopyala ve
+Paylaş düğmeleriyle). Rapor cihaz ve yapılandırma tanımlayıcılarını birebir, her arayüz ve uç
+noktayı, HID rapor tanımlayıcısını ve ana öğe özetini, salt okunur GET_REPORT denemelerini ve
+kullanıcı kulaklık düğmelerine basarken HID girişi için 4 saniyelik kesme-IN dinlemesini
+(`UsbRequest` ile) içerir. Hiçbir çıkış raporu veya SET_REPORT yazımı göndermez. H3S'te açığa
+çıkan arayüzler standart UAC1 ses (oynatma ve mikrofon) ile tanımsız giriş/çıkış raporları veri
+döndürmeyen bir HID tüketici denetimi arayüzüdür; bu yüzden ANC, EQ ve diğer ayarlara USB
+üzerinden ulaşılamaz ve Bluetooth LE GATT kontrol yolunda kalırlar.
 
 Bazı kulaklıklar iki Bluetooth kimliği açığa çıkarır: klasik ses adları (örneğin `QCY H3`) ve bir
 satıcı kontrol uç noktası (`QCY H3 app`). Tarama listesi ikisini de **Medya sesi** ve **Uygulama
