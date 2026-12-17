@@ -335,9 +335,21 @@ const val PROBE_DOWNLOADS_FOLDER = "HyperQCY"
  * public storage path. Falls back to the app's external files directory if MediaStore
  * refuses the insert.
  */
-fun writeProbeReport(context: Context, text: String, startedAt: Date): ProbeReportFile? {
+fun writeProbeReport(context: Context, text: String, startedAt: Date): ProbeReportFile? =
+    writeNamedProbeReport(context, text, startedAt, "firmware-probe")
+
+/** Publishes a USB probe report under `Download/HyperQCY/` with the same naming scheme. */
+fun writeUsbProbeReport(context: Context, text: String, startedAt: Date): ProbeReportFile? =
+    writeNamedProbeReport(context, text, startedAt, "usb-probe")
+
+private fun writeNamedProbeReport(
+    context: Context,
+    text: String,
+    startedAt: Date,
+    prefix: String,
+): ProbeReportFile? {
     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(startedAt)
-    val name = "firmware-probe-$stamp.txt"
+    val name = "$prefix-$stamp.txt"
     val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$PROBE_DOWNLOADS_FOLDER"
     val resolver = context.contentResolver
     val values = ContentValues().apply {

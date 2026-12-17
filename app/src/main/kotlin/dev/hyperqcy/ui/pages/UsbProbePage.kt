@@ -2,16 +2,21 @@ package dev.hyperqcy.ui.pages
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.widget.Toast
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +39,12 @@ import dev.hyperqcy.designsystem.Button
 import dev.hyperqcy.designsystem.Card
 import dev.hyperqcy.designsystem.SmallTitle
 import dev.hyperqcy.designsystem.Text
+import dev.hyperqcy.diagnostics.buildUsbProbeReport
+import dev.hyperqcy.diagnostics.writeUsbProbeReport
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * USB probe: lists the descriptors of every USB device attached to the phone.
@@ -55,8 +67,12 @@ private fun UsbProbeContent() {
         runCatching { context.getSystemService(UsbManager::class.java) }.getOrNull()
     }
     val permissionAction = remember(context) { "${context.packageName}.USB_PERMISSION" }
+    val scope = rememberCoroutineScope()
+    var generating by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var reportText by remember { mutableStateOf<String?>(null) }
+    var reportPath by remember { mutableStateOf<String?>(null) }
     val devices = remember(tick) {
         runCatching {
             usbManager?.deviceList?.values?.sortedBy { it.deviceName }.orEmpty()
@@ -127,6 +143,105 @@ private fun UsbProbeContent() {
                     color = ZeroTheme.colors.contentMuted,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
+            }
+        }
+    }
+
+    Column(modifier = Modifier.padding(bottom = 12.dp)) {
+        SmallTitle(text = "Probe report")
+        Card(insideMargin = PaddingValues(0.dp)) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                ArrowPreference(
+                    title = "USB probe report",
+                    summary = "Lists every attached USB device with its configurations, " +
+                        "interfaces and endpoints — saved to Download/HyperQCY",
+                    onClick = null,
+                    enabled = false,
+                )
+                Button(
+                    onClick = {
+                        if (generating) return@Button
+                        generating = true
+                        Toast.makeText(
+                            context,
+                            "Listening 4 s for HID input — press headset buttons now",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                val now = Date()
+                                val text = buildUsbProbeReport(context, usbManager, now)
+                                val file = writeUsbProbeReport(context, text, now)
+                                text to file?.displayPath
+                            }
+                            reportText = result.first
+                            reportPath = result.second
+                            generating = false
+                            Toast.makeText(
+                                context,
+                                if (result.second != null) {
+                                    "USB report saved"
+                                } else {
+                                    "Could not save USB report"
+                                },
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    enabled = !generating,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(text = if (generating) "Generating…" else "Generate report")
+                }
+                val text = reportText
+                if (text != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText("HyperQCY USB probe", text),
+                                )
+                                Toast.makeText(context, "Report copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(text = "Copy")
+                        }
+                        Button(
+                            onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "HyperQCY USB probe")
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                runCatching {
+                                    context.startActivity(
+                                        Intent.createChooser(send, "Share USB probe report"),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(text = "Share")
+                        }
+                    }
+                    if (reportPath != null) {
+                        ArrowPreference(
+                            title = "Saved to",
+                            summary = reportPath.orEmpty(),
+                            onClick = null,
+                            enabled = false,
+                        )
+                    }
+                }
             }
         }
     }

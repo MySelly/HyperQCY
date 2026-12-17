@@ -750,4 +750,7 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Weak" to "Zayıf",
     "Medium" to "Orta",
     "Strong" to "Güçlü",
+    "Probe report" to "Tarama raporu",
+    "USB probe report" to "USB tarama raporu",
+    "Generate report" to "Rapor oluştur",
 )
