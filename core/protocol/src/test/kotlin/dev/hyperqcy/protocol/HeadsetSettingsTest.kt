@@ -270,15 +270,14 @@ class HeadsetSettingsTest {
     }
 
     @Test
-    fun `the H3S preset table starts at one and includes the extra presets`() {
+    fun `the H3S preset table starts at one and matches the updated panel`() {
         val presets = EqPreset.presetsFor("QCY H3S app")
         assertEquals(1, presets.first().index)
         assertEquals("Default", EqPreset.fromIndex("QCY H3S", 1).name)
         assertEquals("Spatial Sound", EqPreset.fromIndex("QCY H3S", 10).name)
-        assertEquals("Soft Dive", EqPreset.fromIndex("QCY H3S", 15).name)
-        assertEquals("Original Sound Enhancement", EqPreset.fromIndex("QCY H3S", 16).name)
-        assertEquals("Pure Vocal", EqPreset.fromIndex("QCY H3S", 17).name)
+        assertEquals("Game", EqPreset.fromIndex("QCY H3S", 13).name)
         assertEquals("Custom", EqPreset.fromIndex("QCY H3S", EqPreset.CUSTOM_INDEX).name)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 10, 13, EqPreset.CUSTOM_INDEX), presets.map { it.index })
         // The H3 keeps its zero-based table.
         assertEquals(0, EqPreset.presetsFor("QCY H3").first().index)
     }

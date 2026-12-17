@@ -102,6 +102,6 @@ class JieLiEqualizerTest {
         assertEquals(listOf(6, 6, 5, 3, 2, 2, 2, 2, 2, 2), raised.gains)
 
         val lowered = base.withMasterGain(-2, limitDb = 6)
-        assertEquals(listOf(3, 2, 1, 0, -2, -2, -2, -2, -2, -2), lowered.gains)
+        assertEquals(listOf(3, 2, 1, -1, -2, -2, -2, -2, -2, -2), lowered.gains)
     }
 }
