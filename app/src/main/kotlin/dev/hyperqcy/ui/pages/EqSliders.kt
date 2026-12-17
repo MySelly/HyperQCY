@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,14 +59,16 @@ internal fun EqBandsBoard(
         verticalAlignment = Alignment.Bottom,
     ) {
         bands.forEachIndexed { index, band ->
-            EqBandColumn(
-                label = formatFrequency(band.frequencyHz),
-                gainDb = band.gainDb,
-                range = range,
-                step = step,
-                onCommit = { onCommit(index, it) },
-                modifier = Modifier.weight(1f),
-            )
+            key(band.frequencyHz) {
+                EqBandColumn(
+                    label = formatFrequency(band.frequencyHz),
+                    gainDb = band.gainDb,
+                    range = range,
+                    step = step,
+                    onCommit = { onCommit(index, it) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -78,7 +82,10 @@ private fun EqBandColumn(
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var draggingValue by remember(gainDb) { mutableStateOf<Float?>(null) }
+    var draggingValue by remember { mutableStateOf<Float?>(null) }
+    // pointerInput outlives recompositions, so read the latest callback from a state
+    // instead of capturing the one from the composition that started the gesture.
+    val currentOnCommit by rememberUpdatedState(onCommit)
     val shown = (draggingValue ?: gainDb).coerceIn(range.start, range.endInclusive)
     val colors = ZeroTheme.colors
     val active = abs(shown) > 0.05f
@@ -121,7 +128,7 @@ private fun EqBandColumn(
                         }
                         val finished = draggingValue
                         draggingValue = null
-                        if (completed && finished != null) onCommit(finished)
+                        if (completed && finished != null) currentOnCommit(finished)
                     }
                 },
         ) {
