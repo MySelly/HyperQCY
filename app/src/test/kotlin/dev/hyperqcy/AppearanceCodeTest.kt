@@ -33,6 +33,7 @@ class AppearanceCodeTest {
         topBarBlur = true,
         smoothCorners = false,
         elasticScroll = false,
+        oldEqSliders = true,
         haptics = false,
         dialogPosition = DialogPosition.Center,
         pageTransition = PageTransition.SlideFade,

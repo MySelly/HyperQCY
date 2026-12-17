@@ -402,6 +402,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },
                     deviceName = deviceName,
                     onPanelEq = { viewModel.usePanelEqLayout(it, deviceName) },
+                    oldEqSliders = appearance.oldEqSliders,
+                    onOldEqSliders = { viewModel.setAppearance(appearance.copy(oldEqSliders = it)) },
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(

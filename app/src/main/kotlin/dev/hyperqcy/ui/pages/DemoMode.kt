@@ -163,6 +163,8 @@ fun DemoModeScreen(
                             state.eq = target.onPanelLayout(it)
                         }
                     },
+                    oldEqSliders = appearance.oldEqSliders,
+                    onOldEqSliders = { onAppearanceChange(appearance.copy(oldEqSliders = it)) },
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(

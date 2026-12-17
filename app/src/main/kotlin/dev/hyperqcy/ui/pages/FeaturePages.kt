@@ -400,7 +400,18 @@ fun LazyListScope.SettingsSoundPage(
     onOpenAutoEq: () -> Unit = {},
     deviceName: String? = null,
     onPanelEq: (EqSettings) -> Unit = {},
+    oldEqSliders: Boolean = false,
+    onOldEqSliders: (Boolean) -> Unit = {},
 ) {
+    SettingsGroup(key = "sound-layout", title = "Equaliser layout") {
+        SwitchPreference(
+            title = "Old EQ design",
+            summary = "Use rows of horizontal sliders instead of the side-by-side board",
+            checked = oldEqSliders,
+            onCheckedChange = onOldEqSliders,
+        )
+    }
+
     // Offered on every model: AutoEQ fits whichever equaliser the headset reports, and on a
     // model that reports none it explains that instead of writing blindly.
     SettingsGroup(key = "sound-autoeq", title = "Correction") {
@@ -429,6 +440,7 @@ fun LazyListScope.SettingsSoundPage(
                 onMasterGain = onClassicMasterGain,
                 onReset = onClassicReset,
                 onImportEq = onImportEq,
+                oldEqSliders = oldEqSliders,
             )
         } else {
             SettingsGroup(key = "sound-empty") { NotReportedRow() }
@@ -556,12 +568,24 @@ fun LazyListScope.SettingsSoundPage(
 
     if (active.bands.isNotEmpty()) {
         SettingsGroup(key = "sound-bands", title = "Frequency bands") {
-            EqBandsBoard(
-                bands = active.bands.map { EqBandValue(it.frequencyHz, it.gainCentiDb / 100f) },
-                range = -12.7f..12.7f,
-                step = 0.1f,
-                onCommit = { index, db -> onBand(active, index, (db * 100).toInt()) },
-            )
+            if (oldEqSliders) {
+                active.bands.forEachIndexed { index, band ->
+                    CommitSliderPreference(
+                        title = "${band.frequencyHz} Hz",
+                        value = band.gainCentiDb / 100f,
+                        onCommit = { onBand(active, index, (it * 100).toInt()) },
+                        valueRange = -12.7f..12.7f,
+                        valueText = { "%.1f dB".format(it) },
+                    )
+                }
+            } else {
+                EqBandsBoard(
+                    bands = active.bands.map { EqBandValue(it.frequencyHz, it.gainCentiDb / 100f) },
+                    range = -12.7f..12.7f,
+                    step = 0.1f,
+                    onCommit = { index, db -> onBand(active, index, (db * 100).toInt()) },
+                )
+            }
         }
     }
 
@@ -635,6 +659,7 @@ private fun LazyListScope.classicEqualizerSection(
     onMasterGain: (Int) -> Unit,
     onReset: () -> Unit,
     onImportEq: (SharedEq) -> Unit,
+    oldEqSliders: Boolean,
 ) {
     val gainLimit = classicGainLimitDb(deviceName)
     val customSelected = eq.isCustom
@@ -732,20 +757,37 @@ private fun LazyListScope.classicEqualizerSection(
                 enabled = false,
             )
         }
-        EqBandsBoard(
-            bands = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
-                EqBandValue(hz, displayGains[index].toFloat())
-            },
-            range = -gainLimit.toFloat()..gainLimit.toFloat(),
-            step = 1f,
-            onCommit = { index, db ->
-                onBand(
-                    index,
-                    db.roundToInt().coerceIn(-gainLimit, gainLimit),
-                    displayGains,
+        if (oldEqSliders) {
+            ClassicEqualizer.BAND_FREQUENCIES_HZ.forEachIndexed { index, hz ->
+                val gain = displayGains[index]
+                CommitSliderPreference(
+                    title = if (hz >= 1_000) "${hz / 1_000} kHz" else "$hz Hz",
+                    value = gain.toFloat(),
+                    onCommit = { onBand(
+                        index,
+                        it.roundToInt().coerceIn(-gainLimit, gainLimit),
+                        displayGains,
+                    ) },
+                    valueRange = -gainLimit.toFloat()..gainLimit.toFloat(),
+                    valueText = { "${it.toInt()} dB" },
                 )
-            },
-        )
+            }
+        } else {
+            EqBandsBoard(
+                bands = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
+                    EqBandValue(hz, displayGains[index].toFloat())
+                },
+                range = -gainLimit.toFloat()..gainLimit.toFloat(),
+                step = 1f,
+                onCommit = { index, db ->
+                    onBand(
+                        index,
+                        db.roundToInt().coerceIn(-gainLimit, gainLimit),
+                        displayGains,
+                    )
+                },
+            )
+        }
     }
 
     val sharedClassicEq = SharedEq.fromClassicGains(displayGains, deviceName)

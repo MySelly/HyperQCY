@@ -54,6 +54,8 @@ data class AppearanceSettings(
     val topBarBlur: Boolean = false,
     val smoothCorners: Boolean = true,
     val elasticScroll: Boolean = true,
+    /** Draw equaliser bands as stacked horizontal sliders instead of the side-by-side board. */
+    val oldEqSliders: Boolean = false,
     val haptics: Boolean = true,
     val dialogPosition: DialogPosition = DialogPosition.Bottom,
     val pageTransition: PageTransition = PageTransition.Slide,

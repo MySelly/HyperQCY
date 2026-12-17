@@ -200,6 +200,12 @@ fun LazyListScope.SettingsAppearancePage(
             checked = settings.elasticScroll,
             onCheckedChange = { onChange(settings.copy(elasticScroll = it)) },
         )
+        SwitchPreference(
+            title = "Old EQ design",
+            summary = "Use rows of horizontal sliders instead of the side-by-side board",
+            checked = settings.oldEqSliders,
+            onCheckedChange = { onChange(settings.copy(oldEqSliders = it)) },
+        )
         OverlayDropdownPreference(
             items = DialogPositionChoices.map { it.second },
             selectedIndex = DialogPositionChoices

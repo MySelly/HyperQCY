@@ -37,6 +37,7 @@ object AppearanceStore {
     private const val KEY_TOP_BAR_BLUR = "top_bar_blur"
     private const val KEY_SMOOTH_CORNERS = "smooth_corners"
     private const val KEY_ELASTIC_SCROLL = "elastic_scroll"
+    private const val KEY_OLD_EQ_SLIDERS = "old_eq_sliders"
     private const val KEY_HAPTICS = "haptics"
     private const val KEY_DIALOG_POSITION = "dialog_position"
     private const val KEY_PAGE_TRANSITION = "page_transition"
@@ -62,6 +63,7 @@ object AppearanceStore {
             topBarBlur = prefs.getBoolean(KEY_TOP_BAR_BLUR, defaults.topBarBlur),
             smoothCorners = prefs.getBoolean(KEY_SMOOTH_CORNERS, defaults.smoothCorners),
             elasticScroll = prefs.getBoolean(KEY_ELASTIC_SCROLL, defaults.elasticScroll),
+            oldEqSliders = prefs.getBoolean(KEY_OLD_EQ_SLIDERS, defaults.oldEqSliders),
             haptics = prefs.getBoolean(KEY_HAPTICS, defaults.haptics),
             dialogPosition = prefs.enum(KEY_DIALOG_POSITION, defaults.dialogPosition),
             pageTransition = prefs.enum(KEY_PAGE_TRANSITION, defaults.pageTransition),
@@ -87,6 +89,7 @@ object AppearanceStore {
             .putBoolean(KEY_TOP_BAR_BLUR, settings.topBarBlur)
             .putBoolean(KEY_SMOOTH_CORNERS, settings.smoothCorners)
             .putBoolean(KEY_ELASTIC_SCROLL, settings.elasticScroll)
+            .putBoolean(KEY_OLD_EQ_SLIDERS, settings.oldEqSliders)
             .putBoolean(KEY_HAPTICS, settings.haptics)
             .putString(KEY_DIALOG_POSITION, settings.dialogPosition.name)
             .putString(KEY_PAGE_TRANSITION, settings.pageTransition.name)
@@ -133,6 +136,7 @@ object AppearanceCode {
             "topBarBlur=${settings.topBarBlur}",
             "corners=${settings.smoothCorners}",
             "elastic=${settings.elasticScroll}",
+            "oldEq=${settings.oldEqSliders}",
             "haptics=${settings.haptics}",
             "dialog=${settings.dialogPosition.name}",
             "transition=${settings.pageTransition.name}",
@@ -228,6 +232,10 @@ object AppearanceCode {
         }
         values["corners"]?.toBooleanStrictOrNull()?.let {
             next = next.copy(smoothCorners = it)
+            changed = true
+        }
+        values["oldEq"]?.toBooleanStrictOrNull()?.let {
+            next = next.copy(oldEqSliders = it)
             changed = true
         }
         values["elastic"]?.toBooleanStrictOrNull()?.let {
