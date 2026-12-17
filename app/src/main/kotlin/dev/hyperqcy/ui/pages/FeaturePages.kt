@@ -391,10 +391,8 @@ fun LazyListScope.SettingsSoundPage(
     onReset: (EqSettings) -> Unit,
     classicEq: ClassicEqualizer? = null,
     available: Boolean = false,
-    classicMasterGain: Int = 0,
     onClassicPreset: (Int) -> Unit = {},
     onClassicBand: (Int, Int, List<Int>?) -> Unit = { _, _, _ -> },
-    onClassicMasterGain: (Int) -> Unit = {},
     onClassicReset: () -> Unit = {},
     onImportEq: (SharedEq) -> Unit = {},
     onOpenAutoEq: () -> Unit = {},
@@ -434,10 +432,8 @@ fun LazyListScope.SettingsSoundPage(
             classicEqualizerSection(
                 eq = classicEq ?: ClassicEqualizer.flat(),
                 deviceName = deviceName,
-                masterGain = classicMasterGain,
                 onPreset = onClassicPreset,
                 onBand = onClassicBand,
-                onMasterGain = onClassicMasterGain,
                 onReset = onClassicReset,
                 onImportEq = onImportEq,
                 oldEqSliders = oldEqSliders,
@@ -647,21 +643,15 @@ fun LazyListScope.SettingsSoundPage(
  * A preset answer carries no usable curve, so the vendor panel's `sys_eq` table for
  * [deviceName] supplies both the preview and the gains a first edit starts from.
  */
-private fun classicGainLimitDb(deviceName: String?): Int =
-    if (deviceName.orEmpty().contains("t13", ignoreCase = true)) 6 else ClassicEqualizer.GAIN_LIMIT_DB
-
 private fun LazyListScope.classicEqualizerSection(
     eq: ClassicEqualizer,
     deviceName: String?,
-    masterGain: Int,
     onPreset: (Int) -> Unit,
     onBand: (Int, Int, List<Int>?) -> Unit,
-    onMasterGain: (Int) -> Unit,
     onReset: () -> Unit,
     onImportEq: (SharedEq) -> Unit,
     oldEqSliders: Boolean,
 ) {
-    val gainLimit = classicGainLimitDb(deviceName)
     val customSelected = eq.isCustom
     val reportedMode = eq.mode and 0xFF
     // Preset slots are model-defined and never enumerated by the SDK; offer the labelled
@@ -685,16 +675,6 @@ private fun LazyListScope.classicEqualizerSection(
                 // Index 0 is the user curve; the session writes a flat curve when no custom
                 // curve is known yet instead of sending the preset filler with mode -1.
                 onPreset(if (index <= 0) ClassicEqualizer.MODE_CUSTOM else index - 1)
-            },
-        )
-        CommitSliderPreference(
-            title = "Master gain",
-            value = masterGain.coerceIn(-gainLimit, gainLimit).toFloat(),
-            onCommit = { onMasterGain(it.roundToInt().coerceIn(-gainLimit, gainLimit)) },
-            valueRange = -gainLimit.toFloat()..gainLimit.toFloat(),
-            valueText = { db ->
-                val rounded = db.roundToInt()
-                if (rounded > 0) "+$rounded dB" else "$rounded dB"
             },
         )
     }
@@ -765,10 +745,13 @@ private fun LazyListScope.classicEqualizerSection(
                     value = gain.toFloat(),
                     onCommit = { onBand(
                         index,
-                        it.roundToInt().coerceIn(-gainLimit, gainLimit),
+                        it.roundToInt().coerceIn(
+                            -ClassicEqualizer.GAIN_LIMIT_DB,
+                            ClassicEqualizer.GAIN_LIMIT_DB,
+                        ),
                         displayGains,
                     ) },
-                    valueRange = -gainLimit.toFloat()..gainLimit.toFloat(),
+                    valueRange = -ClassicEqualizer.GAIN_LIMIT_DB.toFloat()..ClassicEqualizer.GAIN_LIMIT_DB.toFloat(),
                     valueText = { "${it.toInt()} dB" },
                 )
             }
@@ -777,12 +760,15 @@ private fun LazyListScope.classicEqualizerSection(
                 bands = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
                     EqBandValue(hz, displayGains[index].toFloat())
                 },
-                range = -gainLimit.toFloat()..gainLimit.toFloat(),
+                range = -ClassicEqualizer.GAIN_LIMIT_DB.toFloat()..ClassicEqualizer.GAIN_LIMIT_DB.toFloat(),
                 step = 1f,
                 onCommit = { index, db ->
                     onBand(
                         index,
-                        db.roundToInt().coerceIn(-gainLimit, gainLimit),
+                        db.roundToInt().coerceIn(
+                            -ClassicEqualizer.GAIN_LIMIT_DB,
+                            ClassicEqualizer.GAIN_LIMIT_DB,
+                        ),
                         displayGains,
                     )
                 },

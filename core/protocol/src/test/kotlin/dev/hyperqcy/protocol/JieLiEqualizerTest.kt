@@ -93,15 +93,4 @@ class JieLiEqualizerTest {
         assertEquals(ClassicEqualizer.GAIN_LIMIT_DB, tuned.gains[0])
         assertEquals(0, tuned.gains[1])
     }
-
-    @Test
-    fun `master gain offsets every band as the custom curve within the model limit`() {
-        val base = ClassicEqualizer(2, listOf(5, 4, 3, 1, 0, 0, 0, 0, 0, 0))
-        val raised = base.withMasterGain(2, limitDb = 6)
-        assertTrue(raised.isCustom)
-        assertEquals(listOf(6, 6, 5, 3, 2, 2, 2, 2, 2, 2), raised.gains)
-
-        val lowered = base.withMasterGain(-2, limitDb = 6)
-        assertEquals(listOf(3, 2, 1, -1, -2, -2, -2, -2, -2, -2), lowered.gains)
-    }
 }

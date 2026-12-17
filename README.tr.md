@@ -26,9 +26,9 @@ Kontroller, her biri yalnızca kulaklık bildirdiğinde gösterilir:
   rüzgâr gürültüsü azaltma, odak modu
 - **Ses** — parametrik ekolayzer (v1 ve v2 verisi, kulak başına bantlar, özel bantlar, ön ayar
   sayısı) ve panelinde parametrik EQ tanımlı olmayan modellerde (T13 ANC de bunlardan biri)
-  ön ayarlı, özel eğri destekli ve on bandın tamamını birlikte kaydıran bir **Ana kazanç**
-  ofseti bulunan JieLi SDK on bantlı grafik ekolayzer, **topluluk EQ paylaşımı** (yalnızca
-  ekolayzeri taşıyan `HQE1-` kodunu dışa/içe aktarma; alan kulaklığın bildirdiği ekolayzere
+  ön ayarlı ve özel eğri destekli JieLi SDK on bantlı grafik ekolayzer,
+  **topluluk EQ paylaşımı** (yalnızca ekolayzeri taşıyan `HQE1-` kodunu dışa/içe aktarma; alan
+  kulaklığın bildirdiği ekolayzere
   dönüştürülür), kulaklığın bildirdiği ekolayzere uyarlanmış **AutoEQ düzeltme profilleri**,
   müzik modu (T13 ANC'ninki dahil), uzamsal ses ve panel tanımlı modu, oynatma modu, denge,
   ses düzeyi, işitme sağlığı
@@ -131,11 +131,7 @@ hem oyun modunu açığa çıkarır. Panelinde parametrik EQ tanımlı olmayan m
 bunun yerine JieLi SDK ekolayzerinde tutar; uygulama bunu `GET_SYS_INFO` / `SET_SYS_INFO`
 (işlem kodları 7/8) üzerinden okur ve yazar: okuma gövdesi `FF 00 00 00 10`, yazma ve bildirim
 gövdesi `FF 0C 04 <mode> <on işaretli dB kazancı>` biçimindedir; `-1` kullanıcı eğrisini seçer
-ve bir ön ayar indeksi her bant için `0x7F` gönderir. SDK ekolayzerinde ana kazanç alanı
-olmadığı için Ses sayfası bu modellerde bir **Ana kazanç** kaydırıcısı gösterir: seçilen ofset
-kadar her bandı kaydırır (T13 ANC'de ±6 dB, diğerlerinde ±8 dB ile sınırlanır) ve sonucu
-kullanıcı eğrisi olarak yazar; bir ön ayar seçiliyken panelin ön ayar eğrisinden başlar. Ön ayar
-seçmek, sıfırlamak, AutoEQ uygulamak veya yeniden bağlanmak kaydırıcıyı sıfırlar. A001'de düğme
+ve bir ön ayar indeksi her bant için `0x7F` gönderir. A001'de düğme
 işlevleri `0000000D` özelliği üzerinde çerçevesiz (düğme kimliği, işlev kimliği) çiftleridir; bu
 özelliği taşımayan yazılımlar hareket başına tek bir özellik (`00000001`…`0000000A`) kullanır
 ve tek bir işlev baytı tutar; ikisi de okunabilir ve yazılabilir. Uzamsal ses modu (komut 91)

@@ -135,7 +135,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val equalizerLeft by viewModel.equalizerLeft.collectAsStateWithLifecycle()
     val equalizerRight by viewModel.equalizerRight.collectAsStateWithLifecycle()
     val classicEq by viewModel.classicEq.collectAsStateWithLifecycle()
-    val classicMasterGain by viewModel.classicMasterGain.collectAsStateWithLifecycle()
     val touchSettings by viewModel.touchSettings.collectAsStateWithLifecycle()
     val touchTestEvent by viewModel.touchTestEvent.collectAsStateWithLifecycle()
     // Bumped on every cmd-13 report so a repeated touch re-triggers the screen.
@@ -393,10 +392,8 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onReset = viewModel::resetEqualizer,
                     classicEq = classicEq,
                     available = isJieLi,
-                    classicMasterGain = classicMasterGain,
                     onClassicPreset = viewModel::setClassicEqPreset,
                     onClassicBand = { index, gain, base -> viewModel.setClassicEqBand(index, gain, base) },
-                    onClassicMasterGain = viewModel::setClassicEqMasterGain,
                     onClassicReset = viewModel::resetClassicEq,
                     onImportEq = viewModel::importSharedEq,
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },

@@ -26,8 +26,8 @@ Controls, each shown only where the headset reports it:
   wind-noise reduction, focus mode
 - **Sound** — parametric equaliser (v1 and v2 data, per-ear bands, custom bands, preset count)
   and, on models whose panel defines no parametric EQ (the T13 ANC among them), the JieLi SDK
-  ten-band graphic equaliser with presets, a custom curve and a **Master gain** offset that
-  shifts all ten bands together, **community EQ sharing** (export/import an `HQE1-` code that
+  ten-band graphic equaliser with presets and a custom curve, **community EQ sharing**
+  (export/import an `HQE1-` code that
   carries only the equaliser, converted to whichever equaliser the receiving headset reports),
   **AutoEQ correction profiles** fitted to whichever equaliser the headset reports,
   music mode (including the T13 ANC's), spatial audio and its panel-defined mode, play mode,
@@ -132,11 +132,7 @@ ANC exposes both music mode (command 46) and game mode. Models without a panel-d
 parametric EQ keep their curve in the JieLi SDK equaliser instead, which the app reads and
 writes on `GET_SYS_INFO` / `SET_SYS_INFO` (opcodes 7/8): the read body is `FF 00 00 00 10`,
 the write and report body is `FF 0C 04 <mode> <ten signed dB gains>`, `-1` selects the user
-curve and a preset index sends `0x7F` for every band. The SDK equaliser has no master-gain
-field, so Sound shows a **Master gain** slider on those models: it shifts every band by the
-chosen offset (clamped to ±6 dB on the T13 ANC and ±8 dB elsewhere) and writes the result as
-the user curve, starting from the panel's preset curve when a preset is selected; choosing a
-preset, resetting, applying AutoEQ or reconnecting resets it. On A001, button functions are
+curve and a preset index sends `0x7F` for every band. On A001, button functions are
 unframed (button id, function id) pairs on characteristic `0000000D`; firmware that lacks it
 uses one characteristic per gesture (`00000001`…`0000000A`) holding a single function byte,
 both readable and writable. Space-audio mode (command 91) and play mode (command 55) are
