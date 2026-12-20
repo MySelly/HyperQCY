@@ -161,12 +161,14 @@ against the target response) so every panel band is editable. Balance uses the v
 percentage scale with 50 centred; the touch picker lists only the functions the model's panel
 offers (H3: ids 0–7; T13 ANC: ids 0–7 plus `0A`, shown as "ANC mode").
 
-The H3S panel (captured 2026-12-15 and refreshed from QCY Audio 1.2.3, 2026-12-17) widened
-that model handling: its ANC scenes are Adaptive/Outdoor/Commuting/Indoor/Anti-wind with
-`Indoor` and `Outdoor` on the ids the H3 uses for `Noisy` and `Indoor`, its parametric presets
-are Default, Pop, Bass, Rock, Soft and Classic (1–6), Spatial Sound (10) and Game (13), plus
-Custom (8), with per-band filter types (peaking, low/high shelf) and the panel's master gain
-(-8.5 dB, -7.0 dB for Soft), and its balance lives in ADV attribute 12 (`0x32` = centre) while
+The H3S panel (captured 2026-12-15) widened that model handling: its ANC scenes are
+Adaptive/Outdoor/Commuting/Indoor/Anti-wind with `Indoor` and `Outdoor` on the ids the H3 uses
+for `Noisy` and `Indoor`, its parametric presets are Default, Pop, Bass, Rock, Soft and
+Classic (1–6), Spatial Sound (10), Soft Dive (15), Original Sound Enhancement (16) and Pure
+Vocal (17), plus Custom (8), with per-band filter types (peaking, low/high shelf) and the
+panel's master gain (-4 dB). The QCY Audio 1.2.3 panel file carries a different curve set that
+the H3S firmware does not match, so the firmware-matching table stays. Its balance lives in
+ADV attribute 12 (`0x32` = centre) while
 command 22 stays silent. The H3S also adds a **Touch controls** switch, **Game sound effect**
 as the second Game mode option (toggling game mode restarts the headset automatically),
 **Prompt language** (English/Chinese) and environment adaptation levels

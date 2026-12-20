@@ -27,22 +27,21 @@ class EqPanelPresetsTest {
     }
 
     @Test
-    fun `H3S presets use the updated panel curves and sparse indices`() {
-        assertEquals(8, EqPanelPresets.H3S.size)
+    fun `H3S presets use the firmware-matching panel curves and sparse indices`() {
+        assertEquals(10, EqPanelPresets.H3S.size)
         assertTrue(EqPanelPresets.H3S.all { it.presetIndex != null })
         val default = EqPanelPresets.curveFor("QCY H3S", 1)!!
         assertEquals("Default", default.name)
-        assertEquals(-8.5, default.masterGainDb, 0.0001)
+        assertEquals(-4.0, default.masterGainDb, 0.0001)
         assertEquals("Pop", EqPanelPresets.curveFor("QCY H3S", 2)!!.name)
         assertEquals("Spatial Sound", EqPanelPresets.curveFor("QCY H3S", 10)!!.name)
-        assertEquals("Game", EqPanelPresets.curveFor("QCY H3S", 13)!!.name)
-        assertEquals(-7.0, EqPanelPresets.curveFor("QCY H3S", 5)!!.masterGainDb, 0.0001)
-        assertNull(EqPanelPresets.curveFor("QCY H3S", 15))
+        assertEquals("Soft Dive", EqPanelPresets.curveFor("QCY H3S", 15)!!.name)
+        assertNull(EqPanelPresets.curveFor("QCY H3S", 13))
         assertEquals(
-            listOf(1, 2, 3, 4, 5, 6, 10, 13, EqPreset.CUSTOM_INDEX),
+            listOf(1, 2, 3, 4, 5, 6, 10, 15, 16, 17, EqPreset.CUSTOM_INDEX),
             EqPreset.presetsFor("QCY H3S").map { it.index },
         )
-        assertEquals("Game", EqPreset.fromIndex("QCY H3S", 13).name)
+        assertEquals("Pure Vocal", EqPreset.fromIndex("QCY H3S", 17).name)
     }
 
     @Test

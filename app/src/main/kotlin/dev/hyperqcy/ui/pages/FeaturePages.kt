@@ -540,7 +540,7 @@ fun LazyListScope.SettingsSoundPage(
     // A preset's shape lives on the headset, and the readback only carries the index, so the
     // chart draws the curve the vendor panel publishes for that preset. On the user curve the
     // reported curve is drawn instead.
-    val panelPreset = if ((active.index and 0xFF) == EqPreset.CUSTOM_INDEX) {
+    val panelPreset = if (EqPreset.isCustom(deviceName, active.index)) {
         null
     } else {
         EqPanelPresets.curveFor(deviceName, active.index)
@@ -603,7 +603,7 @@ fun LazyListScope.SettingsSoundPage(
         }
     }
 
-    val shareCurve = if ((active.index and 0xFF) == EqPreset.CUSTOM_INDEX) {
+    val shareCurve = if (EqPreset.isCustom(deviceName, active.index)) {
         active.takeIf { it.bands.isNotEmpty() }?.asCurve()
     } else {
         panelPreset ?: active.takeIf { it.bands.isNotEmpty() }?.asCurve()

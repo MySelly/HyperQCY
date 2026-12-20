@@ -48,6 +48,7 @@ import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.EqShareKind
 import dev.hyperqcy.protocol.SharedEq
+import dev.hyperqcy.protocol.asCurve
 import dev.hyperqcy.protocol.onPanelLayout
 import dev.hyperqcy.protocol.withCurve
 import dev.hyperqcy.protocol.GameConfig
@@ -605,17 +606,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val curve = EqPanelPresets.curveFor(name, index)
         // The newer parametric panels apply a preset only when its bands are sent with the
         // index; the H3S kept the previous curve when only the index byte changed.
-        val setting = if (name.orEmpty().contains("h3s", ignoreCase = true) && curve != null) {
-            target.withCurve(index, curve)
-        } else {
-            target.withPreset(index)
+        val h3s = name.orEmpty().contains("h3s", ignoreCase = true)
+        val setting = when {
+            h3s && curve != null -> target.withCurve(index, curve)
+            h3s && EqPreset.isCustom(name, index) && target.bands.isNotEmpty() ->
+                target.withCurve(EqPreset.CUSTOM_INDEX, target.asCurve())
+            else -> target.withPreset(index)
         }
         launch { session.setEqualizer(setting) }
     }
 
     fun setEqMasterGain(target: EqSettings, centiDb: Int) {
         clearSavedAutoEq()
-        launch { session.setEqualizer(target.copy(masterGainCentiDb = centiDb)) }
+        launch {
+            session.setEqualizer(
+                target.copy(
+                    index = EqPreset.CUSTOM_INDEX,
+                    masterGainCentiDb = centiDb,
+                ),
+            )
+        }
     }
 
     /** Standard preset, flat bands, zero master gain. */
@@ -624,7 +634,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launch {
             session.setEqualizer(
                 target.copy(
-                    index = 0,
+                    index = EqPreset.CUSTOM_INDEX,
                     masterGainCentiDb = 0,
                     bands = target.bands.map { it.copy(gainCentiDb = 0) },
                 ),
@@ -1092,6 +1102,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     limitCentiDb = limitDb * 100,
                 )
                 val updated = target.copy(
+                    index = EqPreset.CUSTOM_INDEX,
                     bands = target.bands.mapIndexed { index, band ->
                         band.copy(gainCentiDb = gains.getOrElse(index) { band.gainCentiDb })
                     },

@@ -20,7 +20,13 @@ data class EqSettings(
     val masterGainCentiDb: Int,
     val bands: List<EqBand>,
 ) {
-    fun withBandGain(bandIndex: Int, gainCentiDb: Int): EqSettings = copy(
+    /**
+     * Changes one band as a user-tuned curve. The preset index moves to
+     * [EqPreset.CUSTOM_INDEX] (or the model's custom slot) so the headset stores the edit
+     * as a custom curve instead of re-applying the selected preset.
+     */
+    fun withBandGain(bandIndex: Int, gainCentiDb: Int, customIndex: Int = EqPreset.CUSTOM_INDEX): EqSettings = copy(
+        index = customIndex,
         bands = bands.mapIndexed { index, band ->
             if (index == bandIndex) band.copy(gainCentiDb = gainCentiDb.coerceIn(-1270, 1270)) else band
         },
@@ -160,11 +166,12 @@ data class EqPreset(
         )
 
         /**
-         * Preset slots the H3S panel lists (QCY Audio 1.2.3, `function_h3_16764.json`).
+         * Preset slots the H3S panel lists (captured 2026-12-15).
          *
          * This firmware numbers its presets from 1 — Default is `eqIndex 1`, not 0 — and it
-         * adds Spatial Sound (10) and Game (13) on top of the usual six. The probe's readback
-         * used index 8 for the user curve on this model as well.
+         * adds Spatial Sound (10), Soft Dive (15), Original Sound Enhancement (16) and Pure
+         * Vocal (17) on top of the usual six. The probe's readback used index 8 for the user
+         * curve on this model as well.
          */
         val H3S_PRESETS: List<EqPreset> = listOf(
             EqPreset(1, "Default"),
@@ -174,7 +181,9 @@ data class EqPreset(
             EqPreset(5, "Soft"),
             EqPreset(6, "Classic"),
             EqPreset(10, "Spatial Sound"),
-            EqPreset(13, "Game"),
+            EqPreset(15, "Soft Dive"),
+            EqPreset(16, "Original Sound Enhancement"),
+            EqPreset(17, "Pure Vocal"),
             EqPreset(CUSTOM_INDEX, "Custom"),
         )
 
@@ -192,7 +201,22 @@ data class EqPreset(
         fun fromIndex(deviceName: String?, index: Int): EqPreset {
             val value = index and 0xFF
             val presets = presetsFor(deviceName)
+            if (isCustom(deviceName, value)) {
+                return presets.firstOrNull { it.index == CUSTOM_INDEX }
+                    ?: EqPreset(CUSTOM_INDEX, "Custom")
+            }
             return presets.firstOrNull { it.index == value } ?: EqPreset(value, "Preset $value")
+        }
+
+        /**
+         * True when [index] denotes the user-tuned curve on [deviceName].
+         *
+         * The H3S numbers its presets from 1, so 0 is not a preset there and older writes
+         * that landed on the generic preset-0 default behave as the custom slot.
+         */
+        fun isCustom(deviceName: String?, index: Int): Boolean {
+            val value = index and 0xFF
+            return value == CUSTOM_INDEX || (isH3S(deviceName) && value == 0)
         }
 
         private fun isH3S(deviceName: String?): Boolean {

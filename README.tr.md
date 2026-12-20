@@ -163,13 +163,14 @@ tepkiye karşı Gauss–Seidel geçişleri) ve böylece panelin her bandı düze
 sunduğu işlevleri listeler (H3: kimlikler 0–7; T13 ANC: kimlikler 0–7 ve `0A`, "ANC modu" olarak
 gösterilir).
 
-H3S paneli (2026-12-15'te yakalandı ve 2026-12-17'de QCY Audio 1.2.3'ten yenilendi) bu model
-işleyişini genişletti: ANC sahneleri Uyarlanabilir/Açık hava/İşe gidip gelme/Kapalı havada/Rüzgar
-önleyici olup `Kapalı havada` ve `Açık hava`, H3'ün `Gürültülü` ve `Kapalı havada` için
-kullandığı kimliklerdedir; parametrik ön ayarları Varsayılan, Pop, Bas, Rock, Yumuşak ve Klasik
-(1–6), Uzamsal Ses (10) ve Oyun (13) ile Özel (8)'dir; bant başına filtre türleri (tepe,
-alçak/yüksek raf) ve panelin ana kazancını (-8,5 dB, Yumuşak için -7,0 dB) taşır. Dengesi ise
-ADV özniteliği 12'de (`0x32` = merkez) yaşar, komut 22 sessizdir. H3S ayrıca **Dokunma
+H3S paneli (2026-12-15'te yakalandı) bu model işleyişini genişletti: ANC sahneleri
+Uyarlanabilir/Açık hava/İşe gidip gelme/Kapalı havada/Rüzgar önleyici olup `Kapalı havada` ve
+`Açık hava`, H3'ün `Gürültülü` ve `Kapalı havada` için kullandığı kimliklerdedir; parametrik ön
+ayarları Varsayılan, Pop, Bas, Rock, Yumuşak ve Klasik (1–6), Uzamsal Ses (10), Yumuşak Dalış
+(15), Orijinal Ses Geliştirme (16) ve Saf Vokal (17) ile Özel (8)'dir; bant başına filtre
+türleri (tepe, alçak/yüksek raf) ve panelin ana kazancını (-4 dB) taşır. QCY Audio 1.2.3 panel
+dosyası H3S yazılımının eşleştirmediği farklı bir eğri kümesi taşıdığı için yazılımla eşleşen
+tablo korunur. Dengesi ise ADV özniteliği 12'de (`0x32` = merkez) yaşar, komut 22 sessizdir. H3S ayrıca **Dokunma
 kontrolleri** anahtarı, Oyun modu ikinci seçeneği olarak **Oyun ses efekti** (oyun modunu açıp
 kapatmak kulaklığı otomatik olarak yeniden başlatır), **İstem dili** (İngilizce/Çince) ve
 Kapalı/Zayıf/Orta/Güçlü ortam uyarlaması düzeylerini ekler. H3S ayrıca adını ancak bağlandıktan
