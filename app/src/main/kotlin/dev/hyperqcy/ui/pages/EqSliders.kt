@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.Text
+import dev.hyperqcy.designsystem.VerticalLiquidSlider
+import dev.hyperqcy.designsystem.isLiquidVerticalSliderEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -102,85 +104,102 @@ private fun EqBandColumn(
             maxLines = 1,
         )
         Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(148.dp)
-                .pointerInput(range, step) {
-                    fun valueAt(y: Float): Float {
-                        val height = size.height.toFloat().coerceAtLeast(1f)
-                        val fraction = (1f - y / height).coerceIn(0f, 1f)
-                        val raw = range.start + fraction * (range.endInclusive - range.start)
-                        val snapped = if (step > 0f) {
-                            (raw / step).roundToInt() * step
-                        } else {
-                            raw
-                        }
-                        return snapped.coerceIn(range.start, range.endInclusive)
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        draggingValue = valueAt(down.position.y)
-                        down.consume()
-                        val completed = drag(down.id) { change ->
-                            draggingValue = valueAt(change.position.y)
-                            change.consume()
-                        }
-                        val finished = draggingValue
-                        draggingValue = null
-                        if (completed && finished != null) currentOnCommit(finished)
-                    }
+        if (isLiquidVerticalSliderEnabled()) {
+            VerticalLiquidSlider(
+                value = shown,
+                valueRange = range,
+                step = step,
+                onValueChange = { draggingValue = it },
+                onCommit = {
+                    draggingValue = null
+                    currentOnCommit(it)
                 },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val trackWidth = 5.dp.toPx()
-                val thumbRadius = 8.dp.toPx()
-                val centreX = size.width / 2f
-                val usableTop = thumbRadius + 1.dp.toPx()
-                val usableBottom = size.height - thumbRadius - 1.dp.toPx()
-                val usableHeight = (usableBottom - usableTop).coerceAtLeast(1f)
-                val midY = usableTop + usableHeight / 2f
-                val span = (range.endInclusive - range.start).coerceAtLeast(0.001f)
+                onCancel = { draggingValue = null },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .pointerInput(range, step) {
+                        fun valueAt(y: Float): Float {
+                            val height = size.height.toFloat().coerceAtLeast(1f)
+                            val fraction = (1f - y / height).coerceIn(0f, 1f)
+                            val raw = range.start + fraction * (range.endInclusive - range.start)
+                            val snapped = if (step > 0f) {
+                                (raw / step).roundToInt() * step
+                            } else {
+                                raw
+                            }
+                            return snapped.coerceIn(range.start, range.endInclusive)
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            draggingValue = valueAt(down.position.y)
+                            down.consume()
+                            val completed = drag(down.id) { change ->
+                                draggingValue = valueAt(change.position.y)
+                                change.consume()
+                            }
+                            val finished = draggingValue
+                            draggingValue = null
+                            if (completed && finished != null) currentOnCommit(finished)
+                        }
+                    },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val trackWidth = 5.dp.toPx()
+                    val thumbRadius = 8.dp.toPx()
+                    val centreX = size.width / 2f
+                    val usableTop = thumbRadius + 1.dp.toPx()
+                    val usableBottom = size.height - thumbRadius - 1.dp.toPx()
+                    val usableHeight = (usableBottom - usableTop).coerceAtLeast(1f)
+                    val midY = usableTop + usableHeight / 2f
+                    val span = (range.endInclusive - range.start).coerceAtLeast(0.001f)
 
-                fun yOf(db: Float): Float {
-                    val fraction = ((db - range.start) / span).coerceIn(0f, 1f)
-                    return usableBottom - fraction * usableHeight
-                }
+                    fun yOf(db: Float): Float {
+                        val fraction = ((db - range.start) / span).coerceIn(0f, 1f)
+                        return usableBottom - fraction * usableHeight
+                    }
 
-                drawRoundRect(
-                    color = colors.outline.copy(alpha = 0.40f),
-                    topLeft = Offset(centreX - trackWidth / 2f, usableTop),
-                    size = Size(trackWidth, usableHeight),
-                    cornerRadius = CornerRadius(trackWidth / 2f),
-                )
-                drawRoundRect(
-                    color = colors.outline.copy(alpha = 0.65f),
-                    topLeft = Offset(centreX - 6.dp.toPx(), midY - 0.75.dp.toPx()),
-                    size = Size(12.dp.toPx(), 1.5.dp.toPx()),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-
-                val y = yOf(shown)
-                val fillTop = minOf(midY, y)
-                val fillBottom = maxOf(midY, y)
-                if (fillBottom - fillTop > 0.5f) {
                     drawRoundRect(
-                        color = colors.accent,
-                        topLeft = Offset(centreX - trackWidth / 2f, fillTop),
-                        size = Size(trackWidth, fillBottom - fillTop),
+                        color = colors.outline.copy(alpha = 0.40f),
+                        topLeft = Offset(centreX - trackWidth / 2f, usableTop),
+                        size = Size(trackWidth, usableHeight),
                         cornerRadius = CornerRadius(trackWidth / 2f),
                     )
+                    drawRoundRect(
+                        color = colors.outline.copy(alpha = 0.65f),
+                        topLeft = Offset(centreX - 6.dp.toPx(), midY - 0.75.dp.toPx()),
+                        size = Size(12.dp.toPx(), 1.5.dp.toPx()),
+                        cornerRadius = CornerRadius(1.dp.toPx()),
+                    )
+
+                    val y = yOf(shown)
+                    val fillTop = minOf(midY, y)
+                    val fillBottom = maxOf(midY, y)
+                    if (fillBottom - fillTop > 0.5f) {
+                        drawRoundRect(
+                            color = colors.accent,
+                            topLeft = Offset(centreX - trackWidth / 2f, fillTop),
+                            size = Size(trackWidth, fillBottom - fillTop),
+                            cornerRadius = CornerRadius(trackWidth / 2f),
+                        )
+                    }
+                    drawCircle(
+                        color = colors.page,
+                        radius = thumbRadius + 2.dp.toPx(),
+                        center = Offset(centreX, y),
+                    )
+                    drawCircle(
+                        color = colors.accent,
+                        radius = thumbRadius,
+                        center = Offset(centreX, y),
+                    )
                 }
-                drawCircle(
-                    color = colors.page,
-                    radius = thumbRadius + 2.dp.toPx(),
-                    center = Offset(centreX, y),
-                )
-                drawCircle(
-                    color = colors.accent,
-                    radius = thumbRadius,
-                    center = Offset(centreX, y),
-                )
             }
         }
         Spacer(Modifier.height(6.dp))
