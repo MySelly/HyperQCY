@@ -21,7 +21,8 @@ import dev.hyperqcy.R
  * kills it under memory pressure or Doze; the GATT link drops with it, so pushed state (battery,
  * ANC changes, button presses) simply stops arriving while the headset is still connected. A
  * foreground service is the only supported way to stay alive for that, so it is started with the
- * session and stopped with it — never left running as a background daemon.
+ * session and stopped with it, automatic reconnects included — never left running as a
+ * background daemon.
  *
  * The notification is deliberately quiet: low importance, no sound or badge, one line naming the
  * headset. The service itself owns no Bluetooth state; [dev.hyperqcy.bluetooth.QcySession] keeps
@@ -85,7 +86,7 @@ class ConnectionKeepAliveService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_headset)
             .setContentTitle(deviceName)
-            .setContentText("Connected — controls stay available")
+            .setContentText("Keeping the headset connection open")
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)

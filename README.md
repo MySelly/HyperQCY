@@ -230,9 +230,15 @@ caches and then kills a backgrounded process within minutes — taking the GATT 
 pushed button/ANC reports with it. While a session is open the
 app therefore runs a `connectedDevice` foreground service
 (`ConnectionKeepAliveService`) with a single low-importance, silent notification naming the
-headset. It starts on connect and stops on disconnect (and with the session's view model), so it
-is never a permanent daemon — when no headset is connected there is no notification and no
-service.
+headset. It starts on connect, stays up while a dropped link is being reopened, and stops on
+disconnect or once reconnecting has given up (and with the session's view model), so it is never
+a permanent daemon — with no session open there is no notification and no service.
+
+**When the headset does not answer.** Each connection attempt has a time limit, and a silent
+headset is tried in three ways, then through its companion endpoint when one is advertised. That
+can take about a minute; **Cancel connection** on the device list stops it at any point. A link
+that drops during a session is reopened up to three times, after which the saved AutoEQ curve and
+the per-device automations below are applied again.
 
 **Phone features.** Four automations run in the app rather than the headset, so they work on
 every supported model, including ones whose firmware has no equivalent (the H3 has no sleep
@@ -245,9 +251,10 @@ mode command, for instance). They are configured per device under **Phone featur
   one noise mode, and another outside it. Modes are re-applied only at the window edges, so the
   headset is never written to on every tick.
 - **Low battery alert** — one notification per low-battery episode, with 5 % hysteresis so it
-  does not repeat on every battery report. Requires the notification permission.
+  does not repeat on every battery report. Requires the notification permission, which the app
+  asks for when the alert or the sleep timer is turned on.
 - **Per-device profile** — saves the current noise mode, ANC strength and equaliser preset and
-  rewrites them after every connect. Only what the model actually reports is stored; a headset
+  rewrites them after every connect and automatic reconnect. Only what the model actually reports is stored; a headset
   with no parametric EQ saves its SDK graphic-equaliser preset instead.
 
 Automation state is keyed by the control endpoint, so a T13 and an H3 keep separate settings.

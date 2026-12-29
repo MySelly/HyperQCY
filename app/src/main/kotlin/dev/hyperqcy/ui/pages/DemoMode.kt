@@ -321,6 +321,9 @@ fun DemoModeScreen(
                 SettingsDestination.AUTOMATION -> SettingsAutomationPage(
                     config = state.automation,
                     deviceName = "QCY H3S",
+                    notificationsAllowed = true,
+                    onRequestNotifications = {},
+                    onOpenNotificationSettings = {},
                     onConfig = { state.automation = it },
                     onSaveProfile = {
                         state.automation = state.automation.copy(

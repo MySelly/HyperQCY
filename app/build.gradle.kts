@@ -78,6 +78,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        // The view model tests run code that reads the clock and builds intents.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -98,6 +103,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockito.core)
 
     debugImplementation(libs.compose.ui.tooling)
 }

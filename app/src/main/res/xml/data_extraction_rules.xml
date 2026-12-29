@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  These files hold the Bluetooth addresses of the user's headsets, so they stay out of cloud
+  backups. A direct transfer to a new phone still carries everything over.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="hyperqcy_last_device.xml" />
+        <exclude domain="sharedpref" path="device_automation.xml" />
+        <exclude domain="sharedpref" path="autoeq_profiles.xml" />
+    </cloud-backup>
+</data-extraction-rules>

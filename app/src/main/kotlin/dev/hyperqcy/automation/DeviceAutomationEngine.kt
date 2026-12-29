@@ -69,16 +69,26 @@ class DeviceAutomationEngine(
     private var lastInsideSchedule: Boolean? = null
     private var lowAlertShown = false
 
-    /** Loads this device's settings and starts enforcing them. */
+    /** The device [lowAlertShown] is about, so a reconnect does not repeat its alert. */
+    private var lowAlertAddress: String? = null
+
+    /** Loads this device's settings, so they can be shown and changed; enforces nothing yet. */
     fun attach(address: String, deviceName: String) {
         detach()
         this.address = address
         this.deviceName = deviceName
-        val config = store.load(address)
-        _state.value = config
-        lowAlertShown = false
-        idleSince = null
-        lastInsideSchedule = null
+        _state.value = store.load(address)
+        if (!address.equals(lowAlertAddress, ignoreCase = true)) lowAlertShown = false
+        lowAlertAddress = address
+    }
+
+    /**
+     * Starts enforcing this device's settings; call once the headset accepts writes.
+     *
+     * @param after a job whose own writes to the headset must come before the saved profile
+     */
+    fun start(address: String, deviceName: String, after: Job? = null) {
+        if (this.address != address) attach(address, deviceName) else stop()
 
         batteryJob = scope.launch {
             session.battery.collect { onBattery(it) }
@@ -86,7 +96,8 @@ class DeviceAutomationEngine(
         loopJob = scope.launch {
             // Give the session's initial reads a moment to settle before writing anything.
             delay(STARTUP_GRACE_MS)
-            applyProfile(config)
+            after?.join()
+            applyProfile(_state.value)
             while (isActive) {
                 val current = _state.value
                 applySchedule(current)
@@ -96,16 +107,20 @@ class DeviceAutomationEngine(
         }
     }
 
-    /** Stops enforcing anything; the stored configuration is kept. */
-    fun detach() {
+    /** Stops enforcing anything; the settings of the attached device stay loaded. */
+    fun stop() {
         loopJob?.cancel()
         loopJob = null
         batteryJob?.cancel()
         batteryJob = null
-        address = null
         idleSince = null
         lastInsideSchedule = null
-        lowAlertShown = false
+    }
+
+    /** Stops and lets go of the device; the stored configuration is kept. */
+    fun detach() {
+        stop()
+        address = null
         _state.value = DeviceAutomation()
     }
 
@@ -172,10 +187,11 @@ class DeviceAutomationEngine(
         config.profileClassicPreset?.let { preset ->
             runCatching { session.setClassicEqPreset(preset) }
         }
-        val parametric = config.profileParametricPreset
-        val curve = session.equalizer.value
-        if (parametric != null && curve != null) {
-            runCatching { session.setEqualizer(curve.withPreset(parametric)) }
+        config.profileParametricPreset?.let { preset ->
+            // The preset is written on top of the reported curve, which can still be on its way.
+            if (session.equalizer.value == null) session.awaitEqualizerReport(EQ_REPORT_TIMEOUT_MS)
+            val curve = session.equalizer.value ?: return@let
+            runCatching { session.setEqualizer(curve.withPreset(preset)) }
         }
     }
 
@@ -286,6 +302,7 @@ class DeviceAutomationEngine(
         const val NOTIFICATION_ID = 0x4852
         const val TICK_MS = 20_000L
         const val STARTUP_GRACE_MS = 1_500L
+        const val EQ_REPORT_TIMEOUT_MS = 3_000L
         const val ALERT_HYSTERESIS = 5
     }
 }

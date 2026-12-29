@@ -50,6 +50,7 @@ import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.TouchTest
 import dev.hyperqcy.protocol.Volume
 import dev.hyperqcy.protocol.WearDetection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -59,17 +60,23 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** Thrown when a connected headset exposes neither the A001 nor the JieLi service. */
 class UnsupportedHeadsetException :
@@ -121,13 +128,39 @@ data class AdvProbe(
  * Every feature is a nullable [StateFlow]: `null` means the headset has not reported it
  * (or does not support it), which is what the UI uses to hide unsupported controls.
  */
-class QcySession(context: Context) {
-
-    private val client = QcyGattClient(context)
-    private val scanner = BleScanner(context)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+class QcySession internal constructor(
+    private val client: GattLink,
+    private val companions: CompanionFinder,
+    private val scope: CoroutineScope,
+) {
+    constructor(context: Context) : this(
+        client = QcyGattClient(context),
+        companions = BleScanner(context).let { scanner ->
+            CompanionFinder { name, excludeAddress -> scanner.findCompanion(name, excludeAddress) }
+        },
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     val connectionState: StateFlow<ConnectionState> = client.state
+
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * True once the protocol is set up and settings can be written.
+     *
+     * [connectionState] turns `Connected` earlier, as soon as the GATT link is open, and is not
+     * enough to know that a write will reach the headset. This turns true again after every
+     * automatic reconnect.
+     */
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    private val _active = MutableStateFlow(false)
+
+    /**
+     * True from the moment a headset is ready until it is disconnected on purpose or the
+     * automatic reconnect gives up, so it stays true through a short drop.
+     */
+    val active: StateFlow<Boolean> = _active.asStateFlow()
 
     private val _transport = MutableStateFlow<Transport?>(null)
     val transport: StateFlow<Transport?> = _transport.asStateFlow()
@@ -335,16 +368,25 @@ class QcySession(context: Context) {
     private val _eqUpdates = MutableSharedFlow<ByteArray>(extraBufferCapacity = 8)
     val eqUpdates: SharedFlow<ByteArray> = _eqUpdates.asSharedFlow()
 
+    @Volatile
     private var jieLi: JieLiLink? = null
+
+    /** Collects [jieLi]'s packets; ends with that link. */
+    private var jieLiPacketsJob: Job? = null
+
+    @Volatile
     private var h3 = false
 
     /** Normalised model key (`qcy h3s app` → `h3s`), used for model-specific tables. */
+    @Volatile
     private var deviceKey: String = ""
 
     /** Over-ear models report one battery, not two cells. */
+    @Volatile
     private var overEar = false
 
     /** Guards the one-time upgrade to the H3-family flow after the headset names itself. */
+    @Volatile
     private var adoptingH3 = false
 
     /**
@@ -354,8 +396,9 @@ class QcySession(context: Context) {
      * it. The optimistic local value is what the UI shows, so the echo is ignored for a
      * short window; the headset's own later report (or a reconnect read) still wins.
      */
-    private val recentWrites = HashMap<Int, Long>()
+    private val recentWrites = ConcurrentHashMap<Int, Long>()
 
+    /** Call before the write, since the ACK can beat its return, and again to restart the window. */
     private fun noteLocalWrite(command: Int, windowMs: Long = SINGLE_VALUE_ECHO_WINDOW_MS) {
         recentWrites[command] = SystemClock.elapsedRealtime() + windowMs
     }
@@ -363,10 +406,23 @@ class QcySession(context: Context) {
     private fun echoSuppressed(command: Int): Boolean =
         (recentWrites[command] ?: 0L) > SystemClock.elapsedRealtime()
 
+    /** Guards the connection bookkeeping below; callers are the UI, GATT and reconnect threads. */
+    private val linkLock = Any()
+
+    /** Lets only one connection attempt touch the client and the protocol state at a time. */
+    private val openMutex = Mutex()
+
     /** Last successful target, used to re-open the link after the headset drops it. */
     private var lastLink: LinkRequest? = null
+
+    @Volatile
     private var linkEstablished = false
+
+    @Volatile
     private var manualClose = false
+
+    /** The connection attempt in progress; cancelling it stops the attempt, not its caller. */
+    private var openJob: Job? = null
     private var reconnectJob: Job? = null
     private var batteryPollJob: Job? = null
 
@@ -387,13 +443,19 @@ class QcySession(context: Context) {
         scope.launch {
             client.state.collect { state ->
                 val dropped = state is ConnectionState.Disconnected || state is ConnectionState.Failed
-                if (dropped && linkEstablished && !manualClose) {
-                    linkEstablished = false
-                    stopBatteryPolling()
-                    scheduleReconnect()
-                }
+                if (dropped) onLinkDropped()
             }
         }
+    }
+
+    private fun onLinkDropped() = synchronized(linkLock) {
+        // Re-read the state: this may run late, after the next connection is already up.
+        if (client.state.value is ConnectionState.Connected) return@synchronized
+        if (!linkEstablished || manualClose) return@synchronized
+        linkEstablished = false
+        _ready.value = false
+        stopBatteryPolling()
+        scheduleReconnect()
     }
 
     /**
@@ -408,20 +470,21 @@ class QcySession(context: Context) {
         reconnectJob = scope.launch {
             repeat(RECONNECT_ATTEMPTS) { attempt ->
                 delay(if (attempt == 0) RECONNECT_FIRST_DELAY_MS else RECONNECT_DELAY_MS)
-                if (manualClose) return@launch
-                // Clear the field first: connect() cancels any pending job, and that would
-                // otherwise cancel this very coroutine.
-                reconnectJob = null
                 try {
-                    connect(request.address, request.name, request.newJieLi, request.family)
+                    openExclusively(request, automatic = true)
                     return@launch
-                } catch (e: kotlinx.coroutines.CancellationException) {
+                } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "reconnect attempt ${attempt + 1} failed", e)
                 }
             }
             Log.w(TAG, "giving up reconnecting to ${request.address}")
+            synchronized(linkLock) {
+                ensureActive()
+                reconnectJob = null
+                _active.value = false
+            }
         }
     }
 
@@ -433,6 +496,9 @@ class QcySession(context: Context) {
      * GATT (the H3 answers status 147), so when the selected address fails or exposes
      * neither QCY service, the companion is located by name and tried instead.
      *
+     * A newer call, or [disconnect], ends one that is still running with a
+     * [CancellationException].
+     *
      * @param name advertised name, used to recognise the device family and its companion
      * @param newJieLi whether the advertisement reports newer JieLi firmware; null when
      *   unknown, in which case the link probes the device
@@ -443,80 +509,139 @@ class QcySession(context: Context) {
         newJieLi: Boolean? = null,
         family: QcyFamily? = null,
     ) {
-        reconnectJob?.cancel()
-        reconnectJob = null
-        manualClose = false
-        linkEstablished = false
-        stopBatteryPolling()
+        openExclusively(LinkRequest(address, name, newJieLi, family), automatic = false)
+    }
+
+    /**
+     * Runs one connection attempt, replacing any attempt that is still going on.
+     *
+     * @param automatic true for the reconnect loop, which must not take over from the user
+     */
+    private suspend fun openExclusively(request: LinkRequest, automatic: Boolean) = coroutineScope {
+        val job = coroutineContext.job
+        synchronized(linkLock) {
+            ensureActive()
+            if (!automatic) {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                manualClose = false
+                _active.value = false
+            }
+            openJob?.cancel()
+            openJob = job
+            linkEstablished = false
+            _ready.value = false
+            stopBatteryPolling()
+        }
+        openMutex.withLock {
+            ensureActive()
+            val target = openLink(request)
+            synchronized(linkLock) {
+                ensureActive()
+                // Most setup reads tolerate a failure, so a link that dropped meanwhile gets
+                // this far; it must count as a failed attempt rather than as a connection.
+                if (client.state.value !is ConnectionState.Connected) {
+                    throw IllegalStateException("The connection was lost during setup")
+                }
+                lastLink = request.copy(address = target)
+                linkEstablished = true
+                // This attempt may be the reconnect loop's. Its work is done, and a drop from
+                // here on has to be able to start a new loop.
+                reconnectJob = null
+                _ready.value = true
+                _active.value = true
+                startBatteryPolling()
+            }
+        }
+    }
+
+    /** Opens the link and sets the protocol up; returns the address that worked. */
+    private suspend fun openLink(request: LinkRequest): String {
+        val name = request.name
         resetState()
-        h3 = isH3(name)
-        deviceKey = BleScanner.baseKeyOf(name)
-        overEar = deviceKey.startsWith("h3")
+        applyIdentity(name)
         var lastError: Exception? = null
 
         suspend fun open(candidate: String): Boolean = try {
-            client.disconnect()
             client.connect(candidate)
             true
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             lastError = e
             false
         }
 
-        var target = address
+        var target = request.address
         var opened = open(target)
 
         // The classic endpoint may accept the connection yet expose no QCY service.
         if (!opened || !hasControlService()) {
-            val companion = scanner.findCompanion(name, target)
-            if (companion != null && companion.address != target) {
-                target = companion.address
-                opened = open(target)
+            val companion = findCompanion(name, target)
+            if (companion != null) {
+                target = companion
                 Log.i(TAG, "retrying on companion endpoint $target")
+                opened = open(target)
             }
         }
 
         if (!opened) throw lastError ?: UnsupportedHeadsetException()
         if (!hasControlService()) {
-            client.disconnect()
+            client.close()
             throw UnsupportedHeadsetException()
         }
 
         try {
-            initializeTransport(target, newJieLi, family)
+            initializeTransport(target, request.newJieLi, request.family)
+        } catch (e: CancellationException) {
+            throw e
         } catch (firstError: Exception) {
-            if (firstError is kotlinx.coroutines.CancellationException) throw firstError
-            lastError = firstError
-            client.disconnect()
+            client.close()
             resetState()
+            // The retry talks to the same headset, so it needs the same model tables.
+            applyIdentity(name)
 
             // A few devices expose a plausible control service on their audio identity,
             // but the actual control endpoint is the companion. Retry it when protocol
             // setup (notifications or the initial handshake) fails as well as when the
             // first endpoint exposes no usable service.
-            val companion = scanner.findCompanion(name, target)
-            if (companion == null || companion.address == target) {
-                throw lastError ?: UnsupportedHeadsetException()
-            }
-            target = companion.address
-            if (!open(target) || !hasControlService()) {
-                client.disconnect()
-                throw lastError ?: UnsupportedHeadsetException()
+            target = findCompanion(name, target) ?: throw firstError
+            if (!open(target)) throw lastError ?: firstError
+            if (!hasControlService()) {
+                client.close()
+                throw firstError
             }
             try {
-                initializeTransport(target, newJieLi, family)
+                initializeTransport(target, request.newJieLi, request.family)
+            } catch (e: CancellationException) {
+                throw e
             } catch (retryError: Exception) {
-                if (retryError is kotlinx.coroutines.CancellationException) throw retryError
-                client.disconnect()
+                client.close()
                 resetState()
                 throw retryError
             }
         }
-        lastLink = LinkRequest(target, name, newJieLi, family)
-        linkEstablished = true
-        startBatteryPolling()
+        return target
+    }
+
+    /**
+     * Address of the companion endpoint, or null when there is none other than [exclude].
+     * A search that fails (Bluetooth off, scan refused) only means there is no fallback; the
+     * connection error that led here is the one worth reporting.
+     */
+    private suspend fun findCompanion(name: String?, exclude: String): String? = try {
+        companions.find(name, exclude)?.address?.takeIf { it != exclude }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "companion search failed", e)
+        null
+    }
+
+    private fun applyIdentity(name: String?) {
+        h3 = isH3(name)
+        deviceKey = BleScanner.baseKeyOf(name)
+        overEar = deviceKey.startsWith("h3")
     }
 
     private suspend fun initializeTransport(
@@ -818,7 +943,7 @@ class QcySession(context: Context) {
                 applySetting(setting)
             }
             Transport.JIELI -> {
-                jieLi?.setAncLevel(clamped)
+                jieLi?.setAncLevel(clamped, _ancSetting.value)
                 // Optimistic local echo so the slider does not snap back while the headset
                 // reports its own (possibly rounded) value.
                 _ancSetting.value?.let { applySetting(it.copy(level = clamped)) }
@@ -1179,12 +1304,14 @@ class QcySession(context: Context) {
     }
 
     suspend fun setSpaceAudioMode(value: Int) {
+        noteLocalWrite(QcyCommandId.SPACE_AUDIO_MODE)
         sendSettings(SettingsCommands.spaceAudioMode(value))
         _spaceAudioMode.value = value
         noteLocalWrite(QcyCommandId.SPACE_AUDIO_MODE)
     }
 
     suspend fun setMusicMode(value: Int) {
+        noteLocalWrite(QcyCommandId.MUSIC_MODE)
         sendSettings(SettingsCommands.musicMode(value))
         _musicMode.value = value
         noteLocalWrite(QcyCommandId.MUSIC_MODE)
@@ -1206,6 +1333,7 @@ class QcySession(context: Context) {
     }
 
     suspend fun setPlayMode(value: Int) {
+        noteLocalWrite(QcyCommandId.PLAY_MODE)
         sendSettings(SettingsCommands.playMode(value))
         _playMode.value = value
         noteLocalWrite(QcyCommandId.PLAY_MODE)
@@ -1447,26 +1575,36 @@ class QcySession(context: Context) {
         client.write(QcyUuids.SERVICE, QcyUuids.COMMAND_WRITE, QcyFrame.encode(*commands))
     }
 
+    /** Closes the link and stops any connection attempt or automatic reconnect. */
     fun disconnect() {
-        manualClose = true
-        reconnectJob?.cancel()
-        reconnectJob = null
-        stopBatteryPolling()
-        lastLink = null
-        linkEstablished = false
+        synchronized(linkLock) {
+            manualClose = true
+            openJob?.cancel()
+            openJob = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+            stopBatteryPolling()
+            lastLink = null
+            linkEstablished = false
+            _ready.value = false
+            _active.value = false
+        }
         client.close()
     }
 
     fun close() {
-        manualClose = true
-        reconnectJob?.cancel()
-        reconnectJob = null
-        stopBatteryPolling()
-        lastLink = null
-        linkEstablished = false
-        client.close()
+        disconnect()
         scope.cancel()
     }
+
+    /**
+     * Waits until the headset has reported an equaliser, which tells the parametric and the
+     * graphic models apart. Returns false when no report arrived within [timeoutMs].
+     */
+    suspend fun awaitEqualizerReport(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
+        combine(_equalizer, _classicEq) { parametric, classic -> parametric != null || classic != null }
+            .first { it }
+    } ?: false
 
     private suspend fun connectA001(address: String) {
         _transport.value = Transport.A001
@@ -1503,7 +1641,8 @@ class QcySession(context: Context) {
         )
         jieLi = link
 
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        jieLiPacketsJob?.cancel()
+        jieLiPacketsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             link.packets.collect { packet -> handleJieLiPacket(packet) }
         }
 
@@ -1847,6 +1986,8 @@ class QcySession(context: Context) {
 
     private fun resetState() {
         _transport.value = null
+        jieLiPacketsJob?.cancel()
+        jieLiPacketsJob = null
         jieLi = null
         h3 = false
         deviceKey = ""

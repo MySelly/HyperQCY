@@ -113,6 +113,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val reconnecting by viewModel.reconnecting.collectAsStateWithLifecycle()
+    val connecting by viewModel.connecting.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
@@ -189,6 +190,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
 
     val context = LocalContext.current
     val permissions = rememberBlePermissions()
+    val notifications = rememberNotificationPermission()
     // Which per-ear curve the sound page is editing (only used when cmds 70/71 report).
     var eqEarLeft by remember { mutableStateOf(true) }
     // Firmware probe: whether the next run sweeps every id, not just the documented ones.
@@ -232,12 +234,14 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 devices = devices,
                 scanning = scanning,
                 reconnecting = reconnecting,
+                connecting = connecting,
                 busy = busy,
                 error = error,
                 permissionsGranted = permissions.granted,
                 onRequestPermissions = permissions.request,
                 onToggleScan = viewModel::toggleScan,
                 onConnect = viewModel::connect,
+                onCancelConnect = viewModel::cancelConnect,
                 onDismissError = viewModel::clearError,
                 onOpenAppearance = { showAppearance = true },
                 onOpenDemo = { showDemo = true },
@@ -560,6 +564,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 SettingsDestination.AUTOMATION -> SettingsAutomationPage(
                     config = automationConfig,
                     deviceName = deviceName,
+                    notificationsAllowed = notifications.granted,
+                    onRequestNotifications = notifications.request,
+                    onOpenNotificationSettings = notifications.openSettings,
                     onConfig = viewModel::updateAutomation,
                     onSaveProfile = viewModel::saveAutomationProfile,
                     onClearProfile = viewModel::clearAutomationProfile,

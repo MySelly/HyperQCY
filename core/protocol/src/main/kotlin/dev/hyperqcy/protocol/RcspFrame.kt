@@ -130,8 +130,9 @@ object RcspFrame {
         while (true) {
             val start = findPrefix(buffer, index)
             if (start < 0) {
-                // Nothing resembling a frame; drop everything.
-                return Result(packets, buffer.size)
+                // Nothing resembling a frame; drop everything except a prefix that a
+                // notification boundary may have cut in half.
+                return Result(packets, buffer.size - partialPrefixLength(buffer, index))
             }
             if (start + OVERHEAD > buffer.size) return Result(packets, start)
 
@@ -186,6 +187,17 @@ object RcspFrame {
             }
         }
         return -1
+    }
+
+    /** How many bytes at the end of [buffer], not before [from], could start a frame. */
+    private fun partialPrefixLength(buffer: ByteArray, from: Int): Int {
+        fun at(position: Int): Int = if (position >= from) buffer[position].toInt() and 0xFF else -1
+        val last = buffer.size - 1
+        return when {
+            at(last - 1) == PREFIX_0 && at(last) == PREFIX_1 -> 2
+            at(last) == PREFIX_0 -> 1
+            else -> 0
+        }
     }
 
     internal fun intToBigEndian(value: Int): ByteArray = byteArrayOf(

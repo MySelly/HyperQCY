@@ -77,6 +77,35 @@ class RcspFrameTest {
     }
 
     @Test
+    fun `finds a frame whatever byte the notification boundary falls on`() {
+        val frame = RcspFrame.encode(RcspFrame.getAdvInfo(3, 1))
+        for (split in 1 until frame.size) {
+            val first = byteArrayOf(9) + frame.copyOfRange(0, split)
+            val head = RcspFrame.decode(first)
+            assertTrue("split at $split", head.packets.isEmpty())
+
+            val rest = first.copyOfRange(head.consumed, first.size) + frame.copyOfRange(split, frame.size)
+            assertEquals("split at $split", 3, RcspFrame.decode(rest).packets.single().sequence)
+        }
+    }
+
+    @Test
+    fun `keeps a cut prefix after a complete frame`() {
+        val one = RcspFrame.encode(RcspFrame.getAdvInfo(1, 1))
+        val result = RcspFrame.decode(one + byteArrayOf(0xFE.toByte(), 0xDC.toByte()))
+
+        assertEquals(1, result.packets.size)
+        assertEquals(one.size, result.consumed)
+    }
+
+    @Test
+    fun `drops trailing garbage and accepts an empty buffer`() {
+        assertEquals(3, RcspFrame.decode(byteArrayOf(9, 9, 9)).consumed)
+        assertEquals(1, RcspFrame.decode(byteArrayOf(9)).consumed)
+        assertEquals(0, RcspFrame.decode(ByteArray(0)).consumed)
+    }
+
+    @Test
     fun `set adv info wraps the value in a length and type pair`() {
         val encoded = RcspFrame.encode(
             RcspFrame.setAdvInfo(0, JieLiAdvInfo.TYPE_NOISE_MODE, byteArrayOf(1, 2, 3)),

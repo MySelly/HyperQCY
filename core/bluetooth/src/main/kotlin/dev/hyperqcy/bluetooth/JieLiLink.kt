@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * * **Old JieLi** — ADV info attributes, see [dev.hyperqcy.protocol.QcyAdvertisement.isNewJieLi].
  */
 class JieLiLink(
-    private val client: QcyGattClient,
+    private val client: GattLink,
     newFirmware: Boolean?,
     h3: Boolean = false,
     deviceName: String? = null,
@@ -279,16 +279,24 @@ class JieLiLink(
      * (`setCurrentNoiseMode` → `modifyAdvInfo(11, noiseMode.toData())`). When the window is
      * unknown, ask for it; if the headset still has not reported one, write the mode alone
      * (`[mode, 0]`) rather than inventing a window, which that firmware rejects.
+     *
+     * The command-23 triple always carries a mode and a scene next to the strength, so [active]
+     * must be the setting in effect: anything else would switch the headset away from it.
      */
-    suspend fun setAncLevel(levelPercent: Int) {
+    suspend fun setAncLevel(levelPercent: Int, active: AncSetting? = null) {
         val level = levelPercent.coerceIn(0, 100)
-        val mode = currentNoise?.noiseModeFor(deviceName)
         if (newFirmware == true) {
+            val mode = active?.mode ?: currentNoise?.noiseModeFor(deviceName) ?: NoiseMode.ANC
+            // ADV reports carry no scene and leave it at 0; the firmware expects 1 outside "off".
+            val subScene = when {
+                mode == NoiseMode.OFF -> 0
+                else -> active?.subScene?.takeIf { it != 0 } ?: 1
+            }
             send(
                 RcspFrame.custom(
                     nextSequence(),
                     JieLiCommands.setAnc(
-                        AncSetting(mode ?: NoiseMode.ANC, subScene = 1, level = level),
+                        AncSetting(mode, subScene = subScene, level = level),
                     ),
                     wantsResponse = true,
                 ),

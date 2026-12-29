@@ -17,14 +17,30 @@ import dev.hyperqcy.designsystem.SwitchPreference
  *
  * None of these rows needs anything from the headset's firmware, so they are offered for
  * every model — including headsets whose own firmware has no sleep mode or noise schedule.
+ *
+ * The sleep timer and the battery alert report through notifications, so turning one of them
+ * on asks for the notification permission; while it is missing, a row says so.
  */
 fun LazyListScope.SettingsAutomationPage(
     config: DeviceAutomation,
     deviceName: String,
+    notificationsAllowed: Boolean,
+    onRequestNotifications: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onConfig: (DeviceAutomation) -> Unit,
     onSaveProfile: () -> Unit,
     onClearProfile: () -> Unit,
 ) {
+    if (!notificationsAllowed && (config.lowBatteryAlerts || config.sleepTimerMinutes > 0)) {
+        SettingsGroup(key = "automation-notifications", title = "Permissions") {
+            ArrowPreference(
+                title = "Allow notifications",
+                summary = "Alerts stay hidden until HyperQCY may post notifications",
+                onClick = onOpenNotificationSettings,
+            )
+        }
+    }
+
     SettingsGroup(key = "automation-sleep", title = "Sleep timer") {
         val options = SleepTimerOption.entries
         OverlayDropdownPreference(
@@ -38,6 +54,7 @@ fun LazyListScope.SettingsAutomationPage(
             },
             onSelectedIndexChange = { index ->
                 options.getOrNull(index)?.let {
+                    if (it.minutes > 0 && !notificationsAllowed) onRequestNotifications()
                     onConfig(config.copy(sleepTimerMinutes = it.minutes))
                 }
             },
@@ -112,7 +129,10 @@ fun LazyListScope.SettingsAutomationPage(
             title = "Low battery alert",
             summary = "One notification when the headset gets low",
             checked = config.lowBatteryAlerts,
-            onCheckedChange = { onConfig(config.copy(lowBatteryAlerts = it)) },
+            onCheckedChange = {
+                if (it && !notificationsAllowed) onRequestNotifications()
+                onConfig(config.copy(lowBatteryAlerts = it))
+            },
         )
         if (config.lowBatteryAlerts) {
             SliderPreference(

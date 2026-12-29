@@ -233,8 +233,15 @@ düşen bir süreci dakikalar içinde önbelleğe alıp öldürür — GATT bağ
 düğme/ANC bildirimlerini de beraberinde götürür. Bu yüzden
 bir oturum açıkken uygulama, kulaklığın adını taşıyan tek düşük önemli, sessiz bildirimli bir
 `connectedDevice` ön plan hizmeti (`ConnectionKeepAliveService`) çalıştırır. Bağlanınca başlar,
-bağlantı kesilince (ve oturumun görünüm modeliyle) durur; yani hiçbir zaman kalıcı bir arka plan
-hizmeti değildir — bağlı kulaklık yokken bildirim de hizmet de yoktur.
+kopan bağlantı yeniden açılırken açık kalır; bağlantı kesilince ya da yeniden bağlanma denemeleri
+bitince (ve oturumun görünüm modeliyle) durur. Yani hiçbir zaman kalıcı bir arka plan hizmeti
+değildir — açık oturum yokken bildirim de hizmet de yoktur.
+
+**Kulaklık yanıt vermediğinde.** Her bağlantı denemesinin bir süre sınırı vardır; yanıt vermeyen
+kulaklık üç farklı yolla, ardından yayınlıyorsa eş uç noktası üzerinden denenir. Bu yaklaşık bir
+dakika sürebilir; cihaz listesindeki **Bağlantıyı iptal et** satırı denemeyi istediğiniz an
+durdurur. Oturum sırasında kopan bağlantı en fazla üç kez yeniden açılır; ardından kayıtlı AutoEQ
+eğrisi ve aşağıdaki cihaz başına otomasyonlar yeniden uygulanır.
 
 **Telefon özellikleri.** Dört otomasyon kulaklıkta değil uygulamada çalışır; böylece eşdeğeri
 olmayan yazılımlara sahip olanlar dahil desteklenen her modelde çalışırlar (örneğin H3'te uyku
@@ -247,9 +254,10 @@ modu komutu yoktur). **Telefon özellikleri** altında cihaz başına yapıland�
   bir zaman aralığı (gece yarısını aşabilir). Modlar yalnızca aralık sınırlarında yeniden
   uygulanır, böylece kulaklığa her tikte yazılmaz.
 - **Düşük pil uyarısı** — düşük pil olayı başına bir bildirim; her pil raporunda yinelenmemesi
-  için %5 histerezis vardır. Bildirim izni gerektirir.
+  için %5 histerezis vardır. Bildirim izni gerektirir; uygulama bu izni uyarı ya da uyku
+  zamanlayıcısı açıldığında ister.
 - **Cihaz başına profil** — geçerli gürültü modunu, ANC gücünü ve ekolayzer ön ayarını kaydeder ve
-  her bağlantıdan sonra yeniden yazar. Yalnızca modelin gerçekten bildirdikleri saklanır;
+  her bağlantıdan ve otomatik yeniden bağlanmadan sonra yeniden yazar. Yalnızca modelin gerçekten bildirdikleri saklanır;
   parametrik EQ'su olmayan bir kulaklık bunun yerine SDK grafik ekolayzer ön ayarını kaydeder.
 
 Otomasyon durumu kontrol uç noktasına göre anahtarlanır, yani bir T13 ve bir H3 ayrı ayarlar

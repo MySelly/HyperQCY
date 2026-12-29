@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -31,16 +32,16 @@ import java.util.UUID
  * Android's GATT stack only reliably handles one outstanding request per connection.
  */
 @SuppressLint("MissingPermission")
-class QcyGattClient(private val context: Context) {
+class QcyGattClient(private val context: Context) : GattLink {
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
-    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+    override val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
     private val _notifications = MutableSharedFlow<GattNotification>(
         extraBufferCapacity = 64,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
     )
-    val notifications: SharedFlow<GattNotification> = _notifications.asSharedFlow()
+    override val notifications: SharedFlow<GattNotification> = _notifications.asSharedFlow()
 
     /** Services discovered on the connected device; empty until [connect] finishes. */
     private val _services = MutableStateFlow<Set<UUID>>(emptySet())
@@ -49,8 +50,27 @@ class QcyGattClient(private val context: Context) {
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val ops = Mutex()
 
+    /**
+     * Guards [gatt], the pending awaits, [generation] and the state changes that go with them.
+     * GATT callbacks arrive on binder threads while [close] is called from the UI, so they must
+     * not see a half-updated connection.
+     */
+    private val lock = Any()
+
+    /**
+     * Identifies the current [connect] call. [close] and a newer [connect] advance it, which is
+     * how a running connect notices that it must stop instead of trying its next fallback.
+     */
+    private var generation = 0
+
+    /** True while [connect] works through its attempts; single failures stay internal then. */
+    private var connecting = false
+
+    @Volatile
     private var gatt: BluetoothGatt? = null
-    private var maxWriteSize = 20
+
+    @Volatile
+    private var maxWriteSize = DEFAULT_MTU - 3
 
     private var connectAwait: CompletableDeferred<Unit>? = null
     private var discoverAwait: CompletableDeferred<Unit>? = null
@@ -64,12 +84,15 @@ class QcyGattClient(private val context: Context) {
 
     /**
      * Connects, negotiates a larger MTU (best effort) and discovers services.
+     *
+     * A refused or unanswered attempt moves on to the next way of opening the link. Calling
+     * [close] (or [connect] again) meanwhile ends this call with a [CancellationException].
      */
-    suspend fun connect(address: String) {
+    override suspend fun connect(address: String) {
         close()
         val adapter = adapter ?: throw IllegalStateException("Bluetooth is not available")
         val device = adapter.getRemoteDevice(address)
-        val attempts = listOf<(BluetoothDevice) -> BluetoothGatt>(
+        val attempts = listOf<(BluetoothDevice) -> BluetoothGatt?>(
             { target ->
                 target.connectGatt(
                     context,
@@ -87,36 +110,83 @@ class QcyGattClient(private val context: Context) {
             { target -> target.connectGatt(context, true, callback, BluetoothDevice.TRANSPORT_LE) },
         )
 
-        var lastError: Exception? = null
-        attempts.forEachIndexed { index, openGatt ->
+        val attempt = synchronized(lock) {
+            connecting = true
             _state.value = ConnectionState.Connecting
-            val connected = CompletableDeferred<Unit>()
-            connectAwait = connected
-            try {
-                gatt = openGatt(device)
+            ++generation
+        }
+        var lastError: Exception? = null
+        try {
+            attempts.forEachIndexed { index, openGatt ->
                 val timeout = if (index == attempts.lastIndex) AUTO_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
-                withTimeout(timeout) { connected.await() }
-                runCatching { requestMtu(MTU) }.onSuccess { maxWriteSize = it - 3 }
-                discoverServices()
-                _state.value = ConnectionState.Connected(address)
-                return
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                close()
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                close()
+                try {
+                    openLink(attempt, device, openGatt, timeout)
+                    synchronized(lock) {
+                        ensureCurrent(attempt)
+                        // The link can drop between the last answer and this point.
+                        if (gatt == null) error("connection closed")
+                        connecting = false
+                        _state.value = ConnectionState.Connected(address)
+                    }
+                    return
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    synchronized(lock) {
+                        ensureCurrent(attempt)
+                        release(e)
+                    }
+                }
             }
+        } catch (e: CancellationException) {
+            // Only tidy up after ourselves: a newer connect may already own the link.
+            synchronized(lock) { if (generation == attempt) close() }
+            throw e
         }
 
         val error = lastError ?: IllegalStateException("connection failed")
-        _state.value = ConnectionState.Failed(address, error.message ?: error::class.simpleName ?: "connect failed")
+        synchronized(lock) {
+            ensureCurrent(attempt)
+            connecting = false
+            _state.value =
+                ConnectionState.Failed(address, error.message ?: error::class.simpleName ?: "connect failed")
+        }
         throw error
     }
 
-    suspend fun disconnect() {
-        gatt?.disconnect()
-        close()
+    private suspend fun openLink(
+        attempt: Int,
+        device: BluetoothDevice,
+        openGatt: (BluetoothDevice) -> BluetoothGatt?,
+        timeoutMs: Long,
+    ) {
+        val connected = CompletableDeferred<Unit>()
+        // Opened under the lock: the first callback may arrive before connectGatt() returns,
+        // and it must find [gatt] assigned or it would be dropped as belonging to an old link.
+        synchronized(lock) {
+            ensureCurrent(attempt)
+            connectAwait = connected
+            gatt = openGatt(device) ?: error("connectGatt rejected")
+        }
+        try {
+            connected.awaitAnswer("connecting", timeoutMs)
+        } finally {
+            synchronized(lock) { if (connectAwait === connected) connectAwait = null }
+        }
+        try {
+            maxWriteSize = requestMtu(MTU) - 3
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best effort: the default MTU still carries the short control frames.
+        }
+        discoverServices()
+    }
+
+    /** Must be called with [lock] held. */
+    private fun ensureCurrent(attempt: Int) {
+        if (generation != attempt) throw CancellationException("connection attempt superseded")
     }
 
     /** True when the connected device exposes [service]. */
@@ -129,19 +199,22 @@ class QcyGattClient(private val context: Context) {
      * implement its characteristics; checking the characteristic avoids picking a
      * transport that would fail on the first read.
      */
-    fun hasCharacteristic(service: UUID, characteristic: UUID): Boolean =
+    override fun hasCharacteristic(service: UUID, characteristic: UUID): Boolean =
         gatt?.getService(service)?.getCharacteristic(characteristic) != null
 
-    suspend fun read(service: UUID, characteristic: UUID): ByteArray = ops.withLock {
-        val gatt = gatt ?: error("not connected")
-        val target = resolve(gatt, service, characteristic)
+    override suspend fun read(service: UUID, characteristic: UUID): ByteArray = ops.withLock {
         val awaited = CompletableDeferred<ByteArray>()
-        readAwait = awaited
-        if (!gatt.readCharacteristic(target)) error("readCharacteristic rejected")
-        withTimeout(OP_TIMEOUT_MS) { awaited.await() }
+        val gatt = begin { readAwait = awaited }
+        try {
+            val target = resolve(gatt, service, characteristic)
+            if (!gatt.readCharacteristic(target)) error("readCharacteristic rejected")
+            awaited.awaitAnswer("reading $characteristic", OP_TIMEOUT_MS)
+        } finally {
+            synchronized(lock) { if (readAwait === awaited) readAwait = null }
+        }
     }
 
-    suspend fun write(service: UUID, characteristic: UUID, data: ByteArray) = ops.withLock {
+    override suspend fun write(service: UUID, characteristic: UUID, data: ByteArray) = ops.withLock {
         val gatt = gatt ?: error("not connected")
         val target = resolve(gatt, service, characteristic)
         require(data.size <= maxWriteSize) { "payload of ${data.size} bytes exceeds MTU budget $maxWriteSize" }
@@ -158,20 +231,27 @@ class QcyGattClient(private val context: Context) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         }
 
-        val awaited = if (noResponse) null else CompletableDeferred<Unit>()
-        writeAwait = awaited
-        val status = gatt.writeCharacteristic(target, data, writeType)
-        if (status != BluetoothStatusCodes.SUCCESS) error("writeCharacteristic rejected: $status")
-        if (awaited != null) {
-            withTimeout(OP_TIMEOUT_MS) { awaited.await() }
-        } else {
+        if (noResponse) {
+            val status = gatt.writeCharacteristic(target, data, writeType)
+            if (status != BluetoothStatusCodes.SUCCESS) error("writeCharacteristic rejected: $status")
             // Give the controller time to drain the packet before the next GATT call;
             // the Android stack otherwise answers the following request with status 133.
             delay(NO_RESPONSE_SETTLE_MS)
+            return@withLock
+        }
+
+        val awaited = CompletableDeferred<Unit>()
+        begin { writeAwait = awaited }
+        try {
+            val status = gatt.writeCharacteristic(target, data, writeType)
+            if (status != BluetoothStatusCodes.SUCCESS) error("writeCharacteristic rejected: $status")
+            awaited.awaitAnswer("writing $characteristic", OP_TIMEOUT_MS)
+        } finally {
+            synchronized(lock) { if (writeAwait === awaited) writeAwait = null }
         }
     }
 
-    suspend fun enableNotifications(service: UUID, characteristic: UUID) = ops.withLock {
+    override suspend fun enableNotifications(service: UUID, characteristic: UUID) = ops.withLock {
         val gatt = gatt ?: error("not connected")
         val target = resolve(gatt, service, characteristic)
 
@@ -180,19 +260,36 @@ class QcyGattClient(private val context: Context) {
         }
         val descriptor = target.getDescriptor(CCCD) ?: return@withLock
         val awaited = CompletableDeferred<Unit>()
-        descriptorAwait = awaited
-        val status = gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-        if (status != BluetoothStatusCodes.SUCCESS) error("writeDescriptor rejected: $status")
-        withTimeout(OP_TIMEOUT_MS) { awaited.await() }
+        begin { descriptorAwait = awaited }
+        try {
+            val status = gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+            if (status != BluetoothStatusCodes.SUCCESS) error("writeDescriptor rejected: $status")
+            awaited.awaitAnswer("enabling notifications on $characteristic", OP_TIMEOUT_MS)
+        } finally {
+            synchronized(lock) { if (descriptorAwait === awaited) descriptorAwait = null }
+        }
     }
 
-    fun close() {
-        connectAwait?.completeExceptionally(IllegalStateException("connection closed"))
-        discoverAwait?.completeExceptionally(IllegalStateException("connection closed"))
-        mtuAwait?.completeExceptionally(IllegalStateException("connection closed"))
-        readAwait?.completeExceptionally(IllegalStateException("connection closed"))
-        writeAwait?.completeExceptionally(IllegalStateException("connection closed"))
-        descriptorAwait?.completeExceptionally(IllegalStateException("connection closed"))
+    override fun close(): Unit = synchronized(lock) {
+        generation++
+        connecting = false
+        release(IllegalStateException("connection closed"))
+        if (_state.value !is ConnectionState.Failed) {
+            _state.value = ConnectionState.Disconnected
+        }
+    }
+
+    /**
+     * Drops the current link and fails everything waiting on it with [cause], leaving [state]
+     * and a running [connect] alone. Must be called with [lock] held.
+     */
+    private fun release(cause: Exception) {
+        connectAwait?.completeExceptionally(cause)
+        discoverAwait?.completeExceptionally(cause)
+        mtuAwait?.completeExceptionally(cause)
+        readAwait?.completeExceptionally(cause)
+        writeAwait?.completeExceptionally(cause)
+        descriptorAwait?.completeExceptionally(cause)
         connectAwait = null
         discoverAwait = null
         mtuAwait = null
@@ -206,11 +303,18 @@ class QcyGattClient(private val context: Context) {
         }
         gatt = null
         _services.value = emptySet()
-        maxWriteSize = 20
-        if (_state.value !is ConnectionState.Failed) {
-            _state.value = ConnectionState.Disconnected
-        }
+        maxWriteSize = DEFAULT_MTU - 3
     }
+
+    /** Registers an await for the live link, so that [release] cannot miss it. */
+    private inline fun begin(register: () -> Unit): BluetoothGatt = synchronized(lock) {
+        val current = gatt ?: error("not connected")
+        register()
+        current
+    }
+
+    private suspend fun <T : Any> CompletableDeferred<T>.awaitAnswer(operation: String, timeoutMs: Long): T =
+        withTimeoutOrNull(timeoutMs) { await() } ?: throw GattTimeoutException(operation, timeoutMs)
 
     private fun resolve(
         gatt: BluetoothGatt,
@@ -221,45 +325,48 @@ class QcyGattClient(private val context: Context) {
             ?: error("characteristic $characteristic not found in service $service")
 
     private suspend fun requestMtu(mtu: Int): Int {
-        val gatt = gatt ?: error("not connected")
         val awaited = CompletableDeferred<Int>()
-        mtuAwait = awaited
-        if (!gatt.requestMtu(mtu)) return DEFAULT_MTU
-        return withTimeout(OP_TIMEOUT_MS) { awaited.await() }
+        val gatt = begin { mtuAwait = awaited }
+        try {
+            if (!gatt.requestMtu(mtu)) return DEFAULT_MTU
+            return awaited.awaitAnswer("negotiating the MTU", OP_TIMEOUT_MS)
+        } finally {
+            synchronized(lock) { if (mtuAwait === awaited) mtuAwait = null }
+        }
     }
 
     private suspend fun discoverServices() {
-        val gatt = gatt ?: error("not connected")
         val awaited = CompletableDeferred<Unit>()
-        discoverAwait = awaited
-        if (!gatt.discoverServices()) error("discoverServices rejected")
-        withTimeout(DISCOVERY_TIMEOUT_MS) { awaited.await() }
+        val gatt = begin { discoverAwait = awaited }
+        try {
+            if (!gatt.discoverServices()) error("discoverServices rejected")
+            awaited.awaitAnswer("service discovery", DISCOVERY_TIMEOUT_MS)
+        } finally {
+            synchronized(lock) { if (discoverAwait === awaited) discoverAwait = null }
+        }
     }
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            if (this@QcyGattClient.gatt !== gatt) {
-                runCatching { gatt.close() }
-                return
-            }
-            when {
-                status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED ->
-                    connectAwait?.complete(Unit)
+            synchronized(lock) {
+                val success = status == BluetoothGatt.GATT_SUCCESS
+                when {
+                    this@QcyGattClient.gatt !== gatt -> runCatching { gatt.close() }
 
-                status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_DISCONNECTED -> {
-                    close()
-                    _state.value = ConnectionState.Disconnected
-                }
+                    success && newState == BluetoothProfile.STATE_CONNECTED -> connectAwait?.complete(Unit)
 
-                else -> {
-                    connectAwait?.completeExceptionally(
-                        IllegalStateException("GATT error $status (state $newState)"),
-                    )
-                    close()
-                    _state.value = ConnectionState.Failed(
-                        address = gatt.device.address,
-                        reason = "GATT error $status",
-                    )
+                    // connect() is waiting on this link and decides itself what a loss means.
+                    connecting -> release(IllegalStateException("GATT error $status (state $newState)"))
+
+                    success && newState == BluetoothProfile.STATE_DISCONNECTED -> close()
+
+                    else -> {
+                        close()
+                        _state.value = ConnectionState.Failed(
+                            address = gatt.device.address,
+                            reason = "GATT error $status",
+                        )
+                    }
                 }
             }
         }

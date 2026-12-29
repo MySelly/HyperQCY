@@ -1,11 +1,13 @@
 package dev.hyperqcy
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hyperqcy.automation.DeviceAutomation
@@ -72,8 +74,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -108,8 +115,11 @@ private const val AUTO_CONNECT_STARTUP_DELAY_MILLIS = 700L
 /** Minimum gap between automatic reconnect attempts, so resumes do not hammer the radio. */
 private const val AUTO_CONNECT_RETRY_MILLIS = 20_000L
 
-/** Wait for the connect-time protocol handshake before reapplying a saved AutoEq profile. */
-private const val AUTO_EQ_REAPPLY_DELAY_MILLIS = 1_200L
+/** How long a saved AutoEq profile waits for the headset to report which equaliser it has. */
+private const val AUTO_EQ_REPORT_TIMEOUT_MILLIS = 3_000L
+
+/** Lets the per-ear curves that follow the first equaliser report arrive as well. */
+private const val AUTO_EQ_SETTLE_MILLIS = 300L
 
 /**
  * Equaliser range the vendor's control panel declares for [deviceName]: ±6 dB on the T13
@@ -134,10 +144,15 @@ sealed interface AutoEqStatus {
  * Every feature the headset has not reported stays `null`, which is what the pages use
  * to hide unsupported controls instead of guessing.
  */
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel internal constructor(
+    application: Application,
+    private val session: QcySession,
+) : AndroidViewModel(application) {
+
+    /** The constructor the default view model factory looks for. */
+    constructor(application: Application) : this(application, QcySession(application))
 
     private val scanner = BleScanner(application)
-    private val session = QcySession(application)
 
     /** Phone-side automation (sleep timer, noise schedule, alerts, per-device profile). */
     private val automation = DeviceAutomationEngine(application, session, viewModelScope)
@@ -235,6 +250,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The automatic reconnect attempt in flight, if any. */
     private var autoConnectJob: Job? = null
 
+    /** The connection the user started from the device list, while it is being opened. */
+    private var connectJob: Job? = null
+
+    private val _connecting = MutableStateFlow(false)
+
+    /**
+     * True while the app is trying to reach a headset, whoever started it: the user, the
+     * launch-time reconnect, or the session after a drop. This is when [cancelConnect] applies.
+     */
+    val connecting: StateFlow<Boolean> = combine(
+        connectionState,
+        session.active,
+        _reconnecting,
+        _connecting,
+    ) { state, active, reconnecting, connecting ->
+        state !is ConnectionState.Connected &&
+            (state == ConnectionState.Connecting || active || reconnecting || connecting)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** When [ensureConnection] last tried, so resume events do not repeat it immediately. */
     private var lastAutoConnectMillis: Long? = null
 
@@ -304,6 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** True when [device] is the saved control or audio identity of the last headset. */
+    @SuppressLint("MissingPermission") // Without the permission the name reads as null below.
     private fun isRememberedEndpoint(device: BluetoothDevice): Boolean {
         val address = runCatching { device.address }.getOrNull()
         val control = lastDevicePrefs.getString(KEY_LAST_CONTROL_ADDRESS, null)
@@ -330,31 +365,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Hold the process up for as long as a session is open. Without this Android caches the
         // app seconds after the UI leaves the foreground and later kills it, which silently ends
         // the GATT session and every notification the headset pushes.
+        // It stays up through a short drop too: a process that gets frozen between two
+        // reconnect attempts never makes the second one, and Android may refuse to start the
+        // service again while the app is in the background.
+        viewModelScope.launch {
+            combine(connectionState, session.active) { state, active ->
+                active || state is ConnectionState.Connected
+            }.distinctUntilChanged().collect { open ->
+                if (open) {
+                    ConnectionKeepAliveService.start(
+                        getApplication(),
+                        automationTarget?.second.orEmpty(),
+                    )
+                } else {
+                    ConnectionKeepAliveService.stop(getApplication())
+                }
+            }
+        }
+        // Load the stored settings as soon as the link is up, because the settings pages open
+        // then. A session that drops and is re-opened by QcySession's reconnect loop goes
+        // through these states again, so [automationTarget] has to outlive the drop.
         viewModelScope.launch {
             connectionState.collect { state ->
                 when (state) {
                     is ConnectionState.Connected -> {
-                        ConnectionKeepAliveService.start(
-                            getApplication(),
-                            _connectedDevice.value?.displayName ?: state.address,
-                        )
-                        // Attach here rather than in connect(): a session that drops and is
-                        // re-opened by QcySession's reconnect loop goes through this state
-                        // again, and the automation has to come back with it.
                         automationTarget?.let { (address, name) -> automation.attach(address, name) }
-                        scheduleAutoEqReapply(state.address)
+                        _savedAutoEqProfile.value = savedAutoEqProfileName(state.address)
                     }
                     ConnectionState.Disconnected,
                     is ConnectionState.Failed,
                     -> {
-                        autoEqReapplyJob?.cancel()
-                        autoEqReapplyJob = null
                         _savedAutoEqProfile.value = null
-                        ConnectionKeepAliveService.stop(getApplication())
-                        automationTarget = null
                         automation.detach()
                     }
                     ConnectionState.Connecting -> Unit
+                }
+            }
+        }
+        // Write to the headset only once the protocol is set up, after every (re)connect.
+        viewModelScope.launch {
+            session.ready.collect { ready ->
+                autoEqReapplyJob?.cancel()
+                autoEqReapplyJob = null
+                if (ready) {
+                    autoEqReapplyJob = reapplySavedAutoEq()
+                    automationTarget?.let { (address, name) ->
+                        automation.start(address, name, after = autoEqReapplyJob)
+                    }
+                } else {
+                    automation.stop()
                 }
             }
         }
@@ -386,8 +445,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun connect(device: DiscoveredDevice) {
         // A manual choice wins over the automatic reconnect, which may still be in flight.
-        autoConnectJob?.cancel()
-        autoConnectJob = null
+        cancelConnectJobs()
         stopScan()
         val named = device.withBestName()
         val endpoints = resolveHeadsetEndpoints(named, _devices.value)
@@ -396,7 +454,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // The control endpoint is the companion when the headset advertises one, so this key
         // is the same no matter which of the two scan rows the user tapped.
         automationTarget = control.address to named.displayName
-        launch {
+        _connecting.value = true
+        val job = launchAction {
             session.connect(
                 address = control.address,
                 name = control.name ?: named.displayName,
@@ -406,6 +465,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _connectedDevice.value = named
             rememberSession(control, media)
         }
+        connectJob = job
+        job.invokeOnCompletion {
+            viewModelScope.launch { if (connectJob === job) _connecting.value = false }
+        }
+    }
+
+    /**
+     * Stops trying to reach a headset, whoever started it.
+     *
+     * Unlike [disconnect] this keeps the remembered headset: giving up on a headset that is
+     * out of range now says nothing about the next launch.
+     */
+    fun cancelConnect() {
+        cancelConnectJobs()
+        // Otherwise the next resume event would start all over right away.
+        lastAutoConnectMillis = SystemClock.elapsedRealtime()
+        runCatching { session.disconnect() }
+    }
+
+    private fun cancelConnectJobs() {
+        autoConnectJob?.cancel()
+        autoConnectJob = null
+        connectJob?.cancel()
+        connectJob = null
+        _connecting.value = false
     }
 
     /**
@@ -418,7 +502,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun ensureConnection() {
         if (autoConnectJob?.isActive == true) return
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         val last = lastAutoConnectMillis
         if (last != null && now - last < AUTO_CONNECT_RETRY_MILLIS) return
         lastAutoConnectMillis = now
@@ -436,7 +520,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun autoConnectRemembered() {
         if (_busy.value || scanJob?.isActive == true) return
-        if (session.connectionState.value != ConnectionState.Disconnected) return
+        // After a drop the session retries by itself; only step in once it has given up.
+        combine(session.ready, session.active) { ready, active -> ready || !active }.first { it }
+        if (!isLinkIdle()) return
         val preferences = lastDevicePrefs
         val controlAddress = preferences.getString(KEY_LAST_CONTROL_ADDRESS, null) ?: return
         val controlName = preferences.getString(KEY_LAST_CONTROL_NAME, null)
@@ -458,7 +544,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         delay(AUTO_CONNECT_STARTUP_DELAY_MILLIS)
         // The user may have connected, started a scan or left in the meantime.
         if (_busy.value || scanJob?.isActive == true) return
-        if (session.connectionState.value != ConnectionState.Disconnected) return
+        if (!isLinkIdle()) return
         if (lastDevicePrefs.getString(KEY_LAST_CONTROL_ADDRESS, null) != controlAddress) return
 
         val control = rememberedDevice(controlAddress, controlName)
@@ -485,6 +571,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } finally {
             _reconnecting.value = false
         }
+    }
+
+    /** An earlier failed attempt leaves the link in `Failed`, which is as free as `Disconnected`. */
+    private fun isLinkIdle(): Boolean = when (session.connectionState.value) {
+        ConnectionState.Disconnected, is ConnectionState.Failed -> true
+        ConnectionState.Connecting, is ConnectionState.Connected -> false
     }
 
     /** A scan result rebuilt from storage, with no advertisement to parse. */
@@ -526,6 +618,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * button map. A named scan result for the same address, or the bonded device's system
      * name, is authoritative.
      */
+    @SuppressLint("MissingPermission") // Without the permission the scan result's name is kept.
     private fun DiscoveredDevice.withBestName(): DiscoveredDevice {
         if (!name.isNullOrBlank()) return this
         val known = _devices.value
@@ -543,30 +636,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
-        viewModelScope.launch {
-            autoConnectJob?.cancel()
-            autoConnectJob = null
-            forgetRememberedSession()
-            runCatching { session.disconnect() }
-            _connectedDevice.value = null
-            _devices.value = emptyList()
-        }
+        cancelConnectJobs()
+        forgetRememberedSession()
+        runCatching { session.disconnect() }
+        automationTarget = null
+        _connectedDevice.value = null
+        _devices.value = emptyList()
     }
 
     /**
      * Drops the current headset and stops background reconnection.
      * TODO: real unpair — `removeBond` is a hidden API, so the system bond remains.
      */
-    fun forgetDevice() {
-        viewModelScope.launch {
-            autoConnectJob?.cancel()
-            autoConnectJob = null
-            forgetRememberedSession()
-            runCatching { session.disconnect() }
-            _connectedDevice.value = null
-            _devices.value = emptyList()
-        }
-    }
+    fun forgetDevice() = disconnect()
 
     // --- noise control ---
 
@@ -1132,23 +1214,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return AutoEqStatus.Unavailable(profile.name)
     }
 
+    /** Name of the profile saved for the headset connected at [address], if any. */
+    private fun savedAutoEqProfileName(address: String): String? =
+        (listOf(address) + autoEqDeviceKeys()).distinct()
+            .firstNotNullOfOrNull { AutoEqStore.profileName(getApplication(), it) }
+
     /**
-     * Reapplies the profile saved for [address] shortly after a session opens.
+     * Reapplies the profile saved for the connected headset, or returns null without one.
      *
-     * The delay covers the protocol handshake: the EQ state that decides between the
-     * parametric and graphic paths is only known once that has run.
+     * The equaliser report decides between the parametric and the graphic path, so wait for
+     * it; a headset that never reports one still gets the write after the timeout.
      */
-    private fun scheduleAutoEqReapply(address: String) {
-        val context = getApplication<Application>()
-        val savedName = (listOf(address) + autoEqDeviceKeys()).distinct()
-            .firstNotNullOfOrNull { AutoEqStore.profileName(context, it) }
-        _savedAutoEqProfile.value = savedName
-        val profile = savedName?.let { name ->
-            autoEqProfiles.firstOrNull { it.name == name }
-        } ?: return
-        autoEqReapplyJob?.cancel()
-        autoEqReapplyJob = viewModelScope.launch {
-            delay(AUTO_EQ_REAPPLY_DELAY_MILLIS)
+    private fun reapplySavedAutoEq(): Job? {
+        val address = (connectionState.value as? ConnectionState.Connected)?.address ?: return null
+        val savedName = savedAutoEqProfileName(address)
+        val profile = autoEqProfiles.firstOrNull { it.name == savedName } ?: return null
+        return viewModelScope.launch {
+            session.awaitEqualizerReport(AUTO_EQ_REPORT_TIMEOUT_MILLIS)
+            delay(AUTO_EQ_SETTLE_MILLIS)
             if (session.transport.value == null) return@launch
             runCatching {
                 val status = applyAutoEqToHeadset(profile)
@@ -1232,6 +1315,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * "Applying…" rather than a strobe.
      */
     private fun launch(block: suspend () -> Unit) {
+        launchAction(block)
+    }
+
+    /** Same as [launch], for the one action that has to be cancellable. */
+    private fun launchAction(block: suspend () -> Unit): Job =
         viewModelScope.launch {
             busyOps++
             busySettleJob?.cancel()
@@ -1255,7 +1343,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
 
     private fun startScan() {
         // Scanning is an explicit user action; do not open the remembered session underneath it.

@@ -33,12 +33,14 @@ fun ScanScreen(
     devices: List<DiscoveredDevice>,
     scanning: Boolean,
     reconnecting: Boolean,
+    connecting: Boolean,
     busy: Boolean,
     error: String?,
     permissionsGranted: Boolean,
     onRequestPermissions: () -> Unit,
     onToggleScan: () -> Unit,
     onConnect: (DiscoveredDevice) -> Unit,
+    onCancelConnect: () -> Unit,
     onDismissError: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenDemo: () -> Unit,
@@ -52,6 +54,7 @@ fun ScanScreen(
         subtitle = when {
             scanning -> "Searching for devices…"
             reconnecting -> "Reconnecting to the last headset…"
+            connecting -> "Connecting to the headset…"
             else -> "${devices.size} devices"
         },
         actions = {
@@ -83,6 +86,21 @@ fun ScanScreen(
                             title = "Allow nearby devices",
                             summary = "HyperQCY needs Bluetooth access to find your headset",
                             onClick = onRequestPermissions,
+                        )
+                    }
+                }
+            }
+
+            if (connecting) {
+                item(key = "connecting-title") {
+                    SmallTitle(text = "Connection")
+                }
+                item(key = "connecting-card") {
+                    Card(insideMargin = PaddingValues(0.dp)) {
+                        ArrowPreference(
+                            title = "Cancel connection",
+                            summary = "A headset that does not answer can take a minute",
+                            onClick = onCancelConnect,
                         )
                     }
                 }
