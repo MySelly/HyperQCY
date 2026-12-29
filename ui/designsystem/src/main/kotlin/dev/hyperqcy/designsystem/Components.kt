@@ -485,7 +485,8 @@ fun Scaffold(topBar: @Composable () -> Unit, content: @Composable (PaddingValues
  *
  * The wash is how a page shows the headset's state at a glance (see [ambienceTint]). It stays put
  * while content scrolls; the bar turns opaque as soon as [scrolled] reports that something is
- * underneath it. The kit's backdrop plumbing is kept, so the title bar blur and HyperOS glass
+ * underneath it. [bar] belongs with the state of the list on the page: whoever remembers the one
+ * across navigation has to remember the other. The kit's backdrop plumbing is kept, so the title bar blur and HyperOS glass
  * settings work on every page.
  */
 @Composable
@@ -496,10 +497,12 @@ fun PageScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     bottomInset: Dp = 24.dp,
     wash: Color = Color.Unspecified,
-    scrolled: () -> Boolean = { true },
+    bar: PageBarState = rememberPageBarState(),
+    scrolled: () -> Boolean,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val scrollBehavior = rememberKitTopBarScroll()
+    val scrollBehavior = bar.kit
+    bar.KeepInStep(scrolled)
     val backdrop = rememberTopBarBackdrop()
     val pageColor = ZeroTheme.colors.page
     val hasWash = wash != Color.Unspecified
@@ -509,7 +512,7 @@ fun PageScaffold(
         label = "bar",
     )
     KitScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.nestedScroll(bar.connection),
         topBar = {
             BlurredTopBar(backdrop, scrollBehavior) {
                 KitTopAppBar(

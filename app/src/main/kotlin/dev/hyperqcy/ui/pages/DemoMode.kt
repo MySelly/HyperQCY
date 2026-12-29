@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -55,6 +54,7 @@ import dev.hyperqcy.protocol.withCurve
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsNav
 import dev.hyperqcy.ui.SettingsPageScaffold
+import dev.hyperqcy.ui.rememberPageScrolls
 import dev.hyperqcy.ui.wash
 import java.time.YearMonth
 
@@ -74,7 +74,7 @@ fun DemoModeScreen(
     onExit: () -> Unit,
 ) {
     val state = remember { DemoState() }
-    val pageListStates = remember { mutableMapOf<SettingsDestination, LazyListState>() }
+    val pageScrolls = rememberPageScrolls()
     var nav by remember { mutableStateOf(SettingsNav().resetTo(SettingsDestination.DEVICE)) }
     val current = nav.current ?: SettingsDestination.DEVICE
     val isRoot = current == SettingsDestination.DEVICE
@@ -106,7 +106,7 @@ fun DemoModeScreen(
             onBack = if (pageIsRoot) onExit else ({ nav = nav.pop() }),
             subtitle = if (pageIsRoot) "Demo · sample data" else "",
             wash = destination.wash(state.noiseMode),
-            listState = pageListStates.getOrPut(destination) { LazyListState() },
+            scroll = pageScrolls.getValue(destination),
         ) {
             when (destination) {
                 SettingsDestination.DEVICE -> deviceHomeContent(

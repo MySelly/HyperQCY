@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -18,8 +21,26 @@ import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.Card
 import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.PageBarState
 import dev.hyperqcy.designsystem.PageScaffold
+import dev.hyperqcy.designsystem.rememberPageBarState
 import dev.hyperqcy.designsystem.SmallTitle
+
+/** Where a page was left: its list, and the title bar that has to agree with it. */
+@Stable
+class PageScroll(val list: LazyListState, val bar: PageBarState)
+
+@Composable
+fun rememberPageScroll(): PageScroll {
+    val list = rememberLazyListState()
+    val bar = rememberPageBarState()
+    return remember(list, bar) { PageScroll(list, bar) }
+}
+
+/** The scroll state of every page, kept above the navigation so that coming back finds it again. */
+@Composable
+fun rememberPageScrolls(): Map<SettingsDestination, PageScroll> =
+    SettingsDestination.entries.associateWith { destination -> key(destination) { rememberPageScroll() } }
 
 /**
  * One screen of the app: a large collapsing title over a scrolling column of groups.
@@ -34,10 +55,13 @@ fun SettingsPageScaffold(
     onBack: (() -> Unit)? = null,
     subtitle: String = "",
     actions: @Composable RowScope.() -> Unit = {},
-    listState: LazyListState = rememberLazyListState(),
+    scroll: PageScroll = rememberPageScroll(),
     wash: Color = Color.Unspecified,
     content: LazyListScope.() -> Unit,
 ) {
+    val listState = scroll.list
+    // One instance per list, so the bar does not start watching afresh on every recomposition.
+    val scrolled = remember(listState) { { listState.canScrollBackward } }
     PageScaffold(
         title = title,
         subtitle = subtitle,
@@ -45,7 +69,8 @@ fun SettingsPageScaffold(
         actions = actions,
         bottomInset = 24.dp,
         wash = wash,
-        scrolled = { listState.canScrollBackward },
+        bar = scroll.bar,
+        scrolled = scrolled,
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
