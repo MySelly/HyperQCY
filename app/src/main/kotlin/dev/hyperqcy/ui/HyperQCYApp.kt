@@ -12,9 +12,6 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,7 +33,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zeroui.kit.motion.LocalReducedMotion
-import com.zeroui.kit.navigation.PageTransition
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.MainViewModel
 import dev.hyperqcy.apps.AppProfile
@@ -52,6 +48,7 @@ import dev.hyperqcy.bluetooth.Transport
 import dev.hyperqcy.designsystem.HqIcon
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.IconButton
+import dev.hyperqcy.designsystem.TabFrame
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.ambienceTint
 import dev.hyperqcy.diagnostics.ProbeScope
@@ -89,7 +86,6 @@ import dev.hyperqcy.ui.pages.SettingsHearingPage
 import dev.hyperqcy.ui.pages.SettingsInEarPage
 import dev.hyperqcy.ui.pages.SettingsLedPage
 import dev.hyperqcy.ui.pages.SettingsMorePage
-import dev.hyperqcy.ui.pages.SettingsNoisePage
 import dev.hyperqcy.ui.pages.SettingsPairedPhonesPage
 import dev.hyperqcy.ui.pages.SettingsPhonePage
 import dev.hyperqcy.ui.pages.SettingsPowerPage
@@ -104,8 +100,11 @@ import dev.hyperqcy.ui.pages.SettingsTouchPage
 import dev.hyperqcy.ui.pages.SettingsUsbProbePage
 import dev.hyperqcy.ui.pages.SettingsWearPage
 import dev.hyperqcy.ui.pages.ambienceOf
+import dev.hyperqcy.ui.pages.controlsContent
 import dev.hyperqcy.ui.pages.deviceHomeContent
 import dev.hyperqcy.ui.pages.label
+import dev.hyperqcy.ui.pages.qualitySummary
+import dev.hyperqcy.ui.pages.settingsContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -304,7 +303,6 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     }
 
     val current = nav.current ?: SettingsDestination.DEVICE
-    val isRoot = current == SettingsDestination.DEVICE
     // What these pages play is only for as long as they are open.
     DisposableEffect(current) {
         onDispose {
@@ -324,7 +322,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     // when the gesture commits. At the device home page the platform default (leave the
     // app) is what we want.
     val backOffset = remember { Animatable(0f) }
-    PredictiveBackHandler(enabled = !isRoot) { progress ->
+    PredictiveBackHandler(enabled = nav.previous != null) { progress ->
         try {
             progress.collect { event -> backOffset.snapTo(event.progress.coerceIn(0f, 1f)) }
             withContext(NonCancellable) {
@@ -353,11 +351,73 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     val pageScrolls = rememberPageScrolls()
     val renderDestination: @Composable (SettingsDestination) -> Unit = { destination ->
         val pageIsRoot = destination == SettingsDestination.DEVICE
+        val home = HomeState(
+            deviceName = deviceName,
+            address = connected.address,
+            scenes = scenes,
+            touchControls = touchControls,
+            situations = situations.copy(followMotion = situations.followMotion && steps.granted),
+            battery = battery,
+            firmware = firmwareVersion?.label,
+            transportLabel = transportLabel(transport),
+            noiseMode = noiseMode,
+            anc = ancSetting,
+            monitor = monitor,
+            equalizer = equalizer,
+            equalizerLeft = equalizerLeft,
+            equalizerRight = equalizerRight,
+            classicEq = classicEq,
+            touch = touchSettings,
+            headActionsEnabled = headActionEnabled,
+            headActions = headActions,
+            wear = wearDetection,
+            inEarEnabled = inEarDetection,
+            inEarSensitivity = inEarSensitivity,
+            gameMode = gameMode,
+            gameConfig = gameConfig,
+            sleepMode = sleepMode,
+            ldac = ldac,
+            multipoint = multipoint,
+            windDetection = windDetection,
+            spaceAudio = spaceAudio,
+            pairedPhones = pairedPhones,
+            autoPowerOffMinutes = autoPowerOff?.minutes,
+            ledSwitch = ledSwitch,
+            ledEffectIndex = ledEffect?.effectIndex,
+            alarms = alarms,
+            envAdaptation = envAdaptation,
+            hearHealth = hearHealth,
+            playMode = playMode,
+            aiAnc = aiAnc,
+            compactness = compactness,
+            automationSummary = automationHomeSummary(automationConfig),
+            assumesNoiseAndSound = isJieLi,
+            assumesTouch = useButtonIds || isJieLi,
+        )
+        val homeActions = HomeActions(
+            onOpen = { nav = nav.push(it) },
+            onNoiseMode = viewModel::setNoiseMode,
+            onAncScene = viewModel::setAncScene,
+            onAncLevel = viewModel::setAncLevel,
+            onMonitor = viewModel::setMonitor,
+            onGameMode = viewModel::setGameMode,
+            onGameConfig = viewModel::setGameConfig,
+            onSleepMode = viewModel::setSleepMode,
+            onLdac = viewModel::setLdac,
+            onMultipoint = viewModel::setMultipoint,
+            onWind = viewModel::setWindDetection,
+            onSpaceAudio = viewModel::setSpaceAudio,
+            onScene = { viewModel.applyScene(it) },
+            onDisconnect = viewModel::disconnect,
+            onForget = viewModel::forgetDevice,
+        )
         SettingsPageScaffold(
             title = if (pageIsRoot) deviceName else destination.title,
-            onBack = if (pageIsRoot) viewModel::disconnect else ({ nav = nav.pop() }),
+            // The tabs have the bar; leaving the headset is a button on the last one.
+            onBack = if (destination.isTab) null else ({ nav = nav.pop() }),
             subtitle = if (pageIsRoot) "Connected" else "",
             wash = destination.wash(noiseMode),
+            aboveTabBar = destination.isTab,
             actions = {
                 // Kept out of the subtitle slot: the bar changes height when a subtitle
                 // appears and vanishes, which pushed the page content around.
@@ -385,76 +445,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
             if (message != null) ErrorNotice(message, onDismiss = viewModel::clearError)
 
             when (destination) {
-                SettingsDestination.DEVICE -> deviceHomeContent(
-                    state = HomeState(
-                        deviceName = deviceName,
-                        address = connected.address,
-                        scenes = scenes,
-                        touchControls = touchControls,
-                        situations = situations.copy(followMotion = situations.followMotion && steps.granted),
-                        battery = battery,
-                        firmware = firmwareVersion?.label,
-                        transportLabel = transportLabel(transport),
-                        noiseMode = noiseMode,
-                        anc = ancSetting,
-                        equalizer = equalizer,
-                        equalizerLeft = equalizerLeft,
-                        equalizerRight = equalizerRight,
-                        classicEq = classicEq,
-                        touch = touchSettings,
-                        headActionsEnabled = headActionEnabled,
-                        headActions = headActions,
-                        wear = wearDetection,
-                        inEarEnabled = inEarDetection,
-                        inEarSensitivity = inEarSensitivity,
-                        gameMode = gameMode,
-                        gameConfig = gameConfig,
-                        sleepMode = sleepMode,
-                        ldac = ldac,
-                        multipoint = multipoint,
-                        windDetection = windDetection,
-                        spaceAudio = spaceAudio,
-                        pairedPhones = pairedPhones,
-                        autoPowerOffMinutes = autoPowerOff?.minutes,
-                        ledSwitch = ledSwitch,
-                        ledEffectIndex = ledEffect?.effectIndex,
-                        alarms = alarms,
-                        envAdaptation = envAdaptation,
-                        hearHealth = hearHealth,
-                        playMode = playMode,
-                        aiAnc = aiAnc,
-                        compactness = compactness,
-                        automationSummary = automationHomeSummary(automationConfig),
-                        assumesNoiseAndSound = isJieLi,
-                        assumesTouch = useButtonIds || isJieLi,
-                    ),
-                    actions = HomeActions(
-                        onOpen = { nav = nav.push(it) },
-                        onNoiseMode = viewModel::setNoiseMode,
-                        onGameMode = viewModel::setGameMode,
-                        onGameConfig = viewModel::setGameConfig,
-                        onSleepMode = viewModel::setSleepMode,
-                        onLdac = viewModel::setLdac,
-                        onMultipoint = viewModel::setMultipoint,
-                        onWind = viewModel::setWindDetection,
-                        onSpaceAudio = viewModel::setSpaceAudio,
-                        onScene = { viewModel.applyScene(it) },
-                        onDisconnect = viewModel::disconnect,
-                        onForget = viewModel::forgetDevice,
-                    ),
-                )
-
-                SettingsDestination.NOISE -> SettingsNoisePage(
-                    noiseMode = noiseMode,
-                    anc = ancSetting,
-                    monitor = monitor,
-                    onMode = viewModel::setNoiseMode,
-                    onScene = viewModel::setAncScene,
-                    onLevel = viewModel::setAncLevel,
-                    onMonitor = viewModel::setMonitor,
-                    available = isJieLi,
-                    deviceName = deviceName,
-                )
+                SettingsDestination.DEVICE -> deviceHomeContent(home, homeActions)
+                SettingsDestination.CONTROLS -> controlsContent(home, homeActions)
+                SettingsDestination.SETTINGS -> settingsContent(home, homeActions)
 
                 SettingsDestination.SOUND -> SettingsSoundPage(
                     eq = equalizer,
@@ -484,6 +477,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onTone = { viewModel.setTone(it) },
                     onQuietListening = { viewModel.setQuietListening(it) },
                     onOpen = { nav = nav.push(it) },
+                    quality = home.qualitySummary(),
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(
@@ -880,10 +874,14 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    TabFrame(
+        tabs = AppTabs,
+        selectedIndex = TabDestinations.indexOf(current),
+        onSelect = { nav = nav.push(TabDestinations[it]) },
+    ) {
         // Under the page being dragged back, draw the page it returns to.
-        if (dragging && nav.stack.size >= 2) {
-            val previous = nav.stack[nav.stack.size - 2]
+        val previous = nav.previous
+        if (dragging && previous != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -909,22 +907,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     scaleY = scale
                     alpha = 1f - progress * 0.25f
                 },
-            transitionSpec = {
-                if (reducedMotion) {
-                    fadeIn(tween(120)) togetherWith fadeOut(tween(90))
-                } else {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    val offset = if (forward) 1 else -1
-                    val slide = slideInHorizontally { it * offset } togetherWith
-                        slideOutHorizontally { it * -offset }
-                    if (appearance.pageTransition == PageTransition.SlideFade) {
-                        slideInHorizontally { it * offset } + fadeIn(tween(220)) togetherWith
-                            slideOutHorizontally { it * -offset } + fadeOut(tween(160))
-                    } else {
-                        slide
-                    }
-                }
-            },
+            transitionSpec = { pageTransition(reducedMotion, appearance.pageTransition) },
             label = "settings-page",
         ) { destination ->
             renderDestination(destination)
@@ -938,9 +921,9 @@ private fun transportLabel(transport: Transport?): String? = when (transport) {
     null -> null
 }
 
-/** The pages about noise control stand in the colour of the current mode; the others are plain. */
+/** The headset's own tab stands in the colour of the current mode; the others are plain. */
 @Composable
 internal fun SettingsDestination.wash(mode: NoiseMode?): Color = when (this) {
-    SettingsDestination.DEVICE, SettingsDestination.NOISE -> ambienceTint(ambienceOf(mode))
+    SettingsDestination.DEVICE -> ambienceTint(ambienceOf(mode))
     else -> Color.Unspecified
 }

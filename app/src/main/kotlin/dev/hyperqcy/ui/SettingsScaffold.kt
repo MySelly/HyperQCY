@@ -21,6 +21,7 @@ import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.Card
 import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.LocalTabBarInset
 import dev.hyperqcy.designsystem.PageBarState
 import dev.hyperqcy.designsystem.PageScaffold
 import dev.hyperqcy.designsystem.rememberPageBarState
@@ -47,7 +48,7 @@ fun rememberPageScrolls(): Map<SettingsDestination, PageScroll> =
  *
  * [wash] tints the top of the page with a soft glow. The headset's own pages pass the colour of
  * the current listening mode, so the state is visible before anything is read; everywhere else
- * it stays unset and the page is plain.
+ * it stays unset and the page is plain. [aboveTabBar] ends the list above the floating tab bar.
  */
 @Composable
 fun SettingsPageScaffold(
@@ -57,6 +58,7 @@ fun SettingsPageScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     scroll: PageScroll = rememberPageScroll(),
     wash: Color = Color.Unspecified,
+    aboveTabBar: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val listState = scroll.list
@@ -67,7 +69,7 @@ fun SettingsPageScaffold(
         subtitle = subtitle,
         onBack = onBack,
         actions = actions,
-        bottomInset = 24.dp,
+        bottomInset = 24.dp + if (aboveTabBar) LocalTabBarInset.current else 0.dp,
         wash = wash,
         bar = scroll.bar,
         scrolled = scrolled,

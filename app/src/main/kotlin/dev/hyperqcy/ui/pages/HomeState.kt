@@ -38,6 +38,7 @@ internal data class HomeState(
     val transportLabel: String? = null,
     val noiseMode: NoiseMode? = null,
     val anc: AncSetting? = null,
+    val monitor: Boolean? = null,
     val equalizer: EqSettings? = null,
     val equalizerLeft: EqSettings? = null,
     val equalizerRight: EqSettings? = null,
@@ -83,6 +84,9 @@ internal data class HomeState(
 internal class HomeActions(
     val onOpen: (SettingsDestination) -> Unit,
     val onNoiseMode: (NoiseMode) -> Unit,
+    val onAncScene: (AncScene) -> Unit,
+    val onAncLevel: (Int) -> Unit,
+    val onMonitor: (Boolean) -> Unit,
     val onGameMode: (Boolean) -> Unit,
     val onGameConfig: (enabled: Boolean, tip: Boolean) -> Unit,
     val onSleepMode: (Boolean) -> Unit,
@@ -120,15 +124,6 @@ internal fun headsetShapeOf(deviceName: String?, battery: BatteryStatus?): Heads
 }
 
 private val HEADBAND_NAME = Regex("""(^|[\s_-])H\d""", RegexOption.IGNORE_CASE)
-
-internal fun sceneSummary(mode: NoiseMode?, anc: AncSetting?, deviceName: String?): String? {
-    if (mode != NoiseMode.ANC || anc == null) return null
-    val scene = AncScene.fromSubScene(deviceName, anc.subScene)
-    val hasLevels = scene == null || AncScene.maxLevelFor(deviceName, scene) > 0
-    return listOfNotNull(scene?.label, if (hasLevels) "Level ${anc.level}" else null)
-        .joinToString(" · ")
-        .ifBlank { null }
-}
 
 internal fun HomeState.activeEqualizer(): EqSettings? = equalizer ?: equalizerLeft ?: equalizerRight
 

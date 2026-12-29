@@ -38,23 +38,19 @@ import dev.hyperqcy.designsystem.DeviceHero
 import dev.hyperqcy.designsystem.HqCardInset
 import dev.hyperqcy.designsystem.HqIcon
 import dev.hyperqcy.designsystem.HqIcons
-import dev.hyperqcy.designsystem.ModeOption
-import dev.hyperqcy.designsystem.ModeSelector
 import dev.hyperqcy.designsystem.QuickTile
 import dev.hyperqcy.designsystem.Text
-import dev.hyperqcy.designsystem.ambienceTint
 import dev.hyperqcy.eq.isSpatialSound
 import dev.hyperqcy.protocol.BatteryStatus
-import dev.hyperqcy.protocol.NoiseMode
 import dev.hyperqcy.scenes.Scene
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsGroup
 
 /**
- * The connected headset at a glance, most used first: battery, listening mode, the on/off
- * switches people reach for, the sound, and then a row for every remaining page.
+ * The first tab, the connected headset at a glance, most used first: battery, listening mode, the
+ * on/off switches people reach for, scenes and the sound.
  *
- * Everything is gated on its value in [state]: see [HomeState].
+ * Everything on the tabs is gated on its value in [state]: see [HomeState].
  */
 internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActions) {
     item(key = "home-hero") {
@@ -62,25 +58,24 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
             shape = headsetShapeOf(state.deviceName, state.battery),
             ambience = ambienceOf(state.noiseMode),
             cells = batteryCells(state.battery),
-            modifier = Modifier.padding(bottom = 22.dp),
+            modifier = Modifier.padding(bottom = 18.dp),
         )
     }
-
-    if (state.noiseMode != null || state.anc != null || state.assumesNoiseAndSound) {
+    if (state.hasNoiseControl) {
         item(key = "home-noise") { NoiseCard(state, actions) }
     }
-
     item(key = "home-tiles") { QuickTiles(state, actions) }
-
     if (state.scenes.isNotEmpty()) {
         SettingsGroup(key = "home-scenes", title = "Scenes") { SceneChips(state, actions) }
     }
-
     if (state.soundSummary() != null || state.assumesNoiseAndSound) {
         item(key = "home-sound") { SoundCard(state, actions) }
     }
+}
 
-    val controls = listOfNotNull(
+/** The third tab: what the headset does when it is touched, moved or worn, and what happens by itself. */
+internal fun LazyListScope.controlsContent(state: HomeState, actions: HomeActions) {
+    val gestures = listOfNotNull(
         (touchSummary(state.touch) ?: if (state.assumesTouch) "Not reported" else null)
             ?.let { HomeRow(SettingsDestination.TOUCH, HqIcons.Touch, it) },
         headActionsSummary(state.headActionsEnabled, state.headActions)
@@ -89,31 +84,16 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
         inEarSummary(state.inEarEnabled, state.inEarSensitivity)
             ?.let { HomeRow(SettingsDestination.IN_EAR, HqIcons.Headset, it) },
     )
-    homeGroup("controls", "Controls", controls, actions.onOpen)
+    homeGroup("gestures", "On the headset", gestures, actions.onOpen)
 
-    val headset = listOfNotNull(
-        state.qualitySummary()?.let { HomeRow(SettingsDestination.QUALITY, HqIcons.Quality, it) },
+    val modes = listOfNotNull(
         (state.gameConfig?.enabled ?: state.gameMode)
             ?.let { HomeRow(SettingsDestination.GAME, HqIcons.Game, if (it) "On" else "Off") },
         state.sleepMode?.let { HomeRow(SettingsDestination.SLEEP, HqIcons.Moon, if (it) "On" else "Off") },
-        pairedPhonesSummary(state.pairedPhones)
-            ?.let { HomeRow(SettingsDestination.PAIRED, HqIcons.Devices, it) },
-        powerSummary(state.autoPowerOffMinutes)
-            ?.let { HomeRow(SettingsDestination.POWER, HqIcons.Power, it) },
-        ledSummary(state.ledSwitch, state.ledEffectIndex)
-            ?.let { HomeRow(SettingsDestination.LED, HqIcons.Light, it) },
-        alarmsSummary(state.alarms)?.let { HomeRow(SettingsDestination.ALARMS, HqIcons.Alarm, it) },
-        state.advancedSummary()?.let { HomeRow(SettingsDestination.ADVANCED, HqIcons.Spark, it) },
     )
-    homeGroup("headset", "Headset", headset, actions.onOpen)
+    homeGroup("modes", "Modes", modes, actions.onOpen)
 
-    SettingsGroup(key = "home-app", title = "This app") {
-        ArrowPreference(
-            title = "Automation & alerts",
-            summary = state.automationSummary ?: "Sleep timer, noise schedule, alerts, profile",
-            icon = HqIcons.Phone,
-            onClick = { actions.onOpen(SettingsDestination.AUTOMATION) },
-        )
+    SettingsGroup(key = "home-automatic", title = "By itself") {
         ArrowPreference(
             title = SettingsDestination.SCENES.title,
             summary = "Several settings at one tap",
@@ -134,21 +114,60 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
             onClick = { actions.onOpen(SettingsDestination.APP_PROFILES) },
         )
         ArrowPreference(
-            title = "On this phone",
-            summary = "Connection, quick tile, widget, last place",
-            icon = HqIcons.Widget,
-            onClick = { actions.onOpen(SettingsDestination.PHONE) },
+            title = "Automation & alerts",
+            summary = state.automationSummary ?: "Sleep timer, noise schedule, alerts, profile",
+            icon = HqIcons.Phone,
+            onClick = { actions.onOpen(SettingsDestination.AUTOMATION) },
         )
+    }
+}
+
+/** The last tab: the headset as a device, the app, and the way out. */
+internal fun LazyListScope.settingsContent(state: HomeState, actions: HomeActions) {
+    val rows = listOfNotNull(
+        pairedPhonesSummary(state.pairedPhones)
+            ?.let { HomeRow(SettingsDestination.PAIRED, HqIcons.Devices, it) },
+        powerSummary(state.autoPowerOffMinutes)
+            ?.let { HomeRow(SettingsDestination.POWER, HqIcons.Power, it) },
+        ledSummary(state.ledSwitch, state.ledEffectIndex)
+            ?.let { HomeRow(SettingsDestination.LED, HqIcons.Light, it) },
+        alarmsSummary(state.alarms)?.let { HomeRow(SettingsDestination.ALARMS, HqIcons.Alarm, it) },
+        state.advancedSummary()?.let { HomeRow(SettingsDestination.ADVANCED, HqIcons.Adaptive, it) },
+    )
+    SettingsGroup(key = "home-headset", title = "Headset") {
         ArrowPreference(
             title = "Battery history",
             summary = "Time left and how a charge holds up",
             icon = HqIcons.Battery,
             onClick = { actions.onOpen(SettingsDestination.BATTERY) },
         )
+        HomeRows(rows, actions.onOpen)
+        ArrowPreference(
+            title = "More settings",
+            summary = "Name, clock, reset",
+            icon = HqIcons.Tune,
+            onClick = { actions.onOpen(SettingsDestination.MORE) },
+        )
+        ArrowPreference(
+            title = "Device info",
+            summary = listOfNotNull(state.firmware, state.transportLabel).joinToString(" · ")
+                .ifBlank { "Address and firmware" },
+            icon = HqIcons.Chip,
+            onClick = { actions.onOpen(SettingsDestination.DEVICE_INFO) },
+        )
+    }
+
+    SettingsGroup(key = "home-app", title = "This app") {
         ArrowPreference(
             title = "Appearance",
             icon = HqIcons.Palette,
             onClick = { actions.onOpen(SettingsDestination.APPEARANCE) },
+        )
+        ArrowPreference(
+            title = "On this phone",
+            summary = "Connection, quick tile, widget, last place",
+            icon = HqIcons.Widget,
+            onClick = { actions.onOpen(SettingsDestination.PHONE) },
         )
         ArrowPreference(
             title = "About",
@@ -157,20 +176,7 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
         )
     }
 
-    SettingsGroup(key = "home-device", title = "Device") {
-        ArrowPreference(
-            title = "Device info",
-            summary = listOfNotNull(state.firmware, state.transportLabel).joinToString(" · ")
-                .ifBlank { "Address and firmware" },
-            icon = HqIcons.Chip,
-            onClick = { actions.onOpen(SettingsDestination.DEVICE_INFO) },
-        )
-        ArrowPreference(
-            title = "More settings",
-            summary = "Name, clock, reset",
-            icon = HqIcons.Tune,
-            onClick = { actions.onOpen(SettingsDestination.MORE) },
-        )
+    SettingsGroup(key = "home-tools", title = "Tools") {
         ArrowPreference(
             title = "Firmware probe",
             summary = "Ask the headset which commands it answers",
@@ -210,52 +216,17 @@ private fun LazyListScope.homeGroup(
     onOpen: (SettingsDestination) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    SettingsGroup(key = "home-$key", title = title) {
-        for (row in rows) {
-            ArrowPreference(
-                title = row.destination.title,
-                value = row.value,
-                icon = row.icon,
-                onClick = { onOpen(row.destination) },
-            )
-        }
-    }
-}
-
-/** The listening modes in the order the headset cycles through them. */
-internal val NoiseModeOptions = listOf(
-    NoiseMode.ANC to ModeOption("ANC", HqIcons.NoiseCancel),
-    NoiseMode.OFF to ModeOption("Off", HqIcons.Off),
-    NoiseMode.TRANSPARENCY to ModeOption("Transparency", HqIcons.Transparency),
-)
-
-@Composable
-internal fun NoiseModeSelector(mode: NoiseMode?, onMode: (NoiseMode) -> Unit, modifier: Modifier = Modifier) {
-    ModeSelector(
-        options = NoiseModeOptions.map { it.second },
-        selectedIndex = NoiseModeOptions.indexOfFirst { it.first == mode },
-        onSelect = { onMode(NoiseModeOptions[it].first) },
-        modifier = modifier,
-        tint = ambienceTint(ambienceOf(mode)),
-    )
+    SettingsGroup(key = "home-$key", title = title) { HomeRows(rows, onOpen) }
 }
 
 @Composable
-private fun NoiseCard(state: HomeState, actions: HomeActions) {
-    Card(
-        insideMargin = PaddingValues(top = 12.dp, bottom = 6.dp),
-        modifier = Modifier.padding(bottom = 12.dp),
-    ) {
-        NoiseModeSelector(
-            mode = state.noiseMode,
-            onMode = actions.onNoiseMode,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        Spacer(Modifier.height(4.dp))
+private fun HomeRows(rows: List<HomeRow>, onOpen: (SettingsDestination) -> Unit) {
+    for (row in rows) {
         ArrowPreference(
-            title = SettingsDestination.NOISE.title,
-            value = sceneSummary(state.noiseMode, state.anc, state.deviceName),
-            onClick = { actions.onOpen(SettingsDestination.NOISE) },
+            title = row.destination.title,
+            value = row.value,
+            icon = row.icon,
+            onClick = { onOpen(row.destination) },
         )
     }
 }
