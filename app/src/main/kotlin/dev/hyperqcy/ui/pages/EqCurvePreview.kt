@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.zeroui.kit.motion.LocalReducedMotion
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.Text
+import dev.hyperqcy.designsystem.cardFill
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.EqCurveBand
 import dev.hyperqcy.protocol.EqPanelPresets
@@ -89,10 +90,16 @@ internal fun drawnCurve(deviceName: String?, eq: ClassicEqualizer): DrawnCurve? 
     )
 }
 
+/** The response in dB at [count] + 1 frequencies, evenly spaced to the ear, from 20 Hz to 20 kHz. */
+internal fun responseSamples(curve: EqPresetCurve, count: Int): FloatArray = FloatArray(count + 1) { i ->
+    curve.responseDb(MIN_HZ * (MAX_HZ / MIN_HZ).pow(i / count.toDouble())).toFloat()
+}
+
 /**
  * Frequency response from 20 Hz to 20 kHz on a logarithmic axis, morphing from one curve to the
  * next. The dots mark the band centres. [axis] adds the frequency labels and the ±dB guides;
- * without it the drawing is a small picture of the sound rather than something to read off.
+ * without it the drawing is a small picture of the sound rather than something to read off. While
+ * [live] is set the curve is being shaped by hand and follows at once.
  */
 @Composable
 internal fun EqCurveChart(
@@ -102,13 +109,13 @@ internal fun EqCurveChart(
     height: Dp = 168.dp,
     axis: Boolean = true,
     lineColor: Color = ZeroTheme.colors.accent,
+    live: Boolean = false,
 ) {
     val colors = ZeroTheme.colors
+    val card = cardFill
     val reducedMotion = LocalReducedMotion.current
     val target = remember(curve) {
-        FloatArray(SAMPLES + 1) { i ->
-            curve.responseDb(MIN_HZ * (MAX_HZ / MIN_HZ).pow(i / SAMPLES.toDouble())).toFloat()
-        }
+        responseSamples(curve, SAMPLES)
     }
     // Some published presets reach past the usual range; widen the axis rather than cut them off.
     val fitted = maxOf(rangeDb, ceil(target.maxOf { abs(it) } / 4f) * 4f, 1f)
@@ -122,6 +129,12 @@ internal fun EqCurveChart(
     val progress = remember { Animatable(1f) }
     LaunchedEffect(target) {
         if (to.contentEquals(target)) return@LaunchedEffect
+        if (live) {
+            from = target
+            to = target
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         val t = progress.value
         from = FloatArray(SAMPLES + 1) { from[it] + (to[it] - from[it]) * t }
         to = target
@@ -191,7 +204,7 @@ internal fun EqCurveChart(
                     val x = xOf(band.frequencyHz.toDouble())
                     val index = (x / width * SAMPLES).toInt().coerceIn(0, SAMPLES)
                     val center = Offset(x, yOf(shown(index)))
-                    drawCircle(colors.card, radius = 4.5.dp.toPx(), center = center)
+                    drawCircle(card, radius = 4.5.dp.toPx(), center = center)
                     drawCircle(lineColor, radius = 3.dp.toPx(), center = center)
                 }
             }

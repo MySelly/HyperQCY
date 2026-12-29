@@ -43,6 +43,7 @@ internal data class EqBandValue(val frequencyHz: Int, val gainDb: Float)
  * filled from 0 dB outwards, so boosts and cuts read at a glance.
  *
  * @param step Snap increment in dB; 0 keeps the drag continuous.
+ * @param onMove Called while a finger is down with the value under it, and with null when it lifts.
  * @param onCommit Called once when the finger lifts, with the snapped value.
  */
 @Composable
@@ -52,6 +53,7 @@ internal fun EqBandsBoard(
     onCommit: (index: Int, gainDb: Float) -> Unit,
     modifier: Modifier = Modifier,
     step: Float = 0f,
+    onMove: (index: Int, gainDb: Float?) -> Unit = { _, _ -> },
 ) {
     Row(
         modifier = modifier
@@ -66,6 +68,7 @@ internal fun EqBandsBoard(
                     gainDb = band.gainDb,
                     range = range,
                     step = step,
+                    onMove = { onMove(index, it) },
                     onCommit = { onCommit(index, it) },
                     modifier = Modifier.weight(1f),
                 )
@@ -80,6 +83,7 @@ private fun EqBandColumn(
     gainDb: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
+    onMove: (Float?) -> Unit,
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -87,6 +91,11 @@ private fun EqBandColumn(
     // pointerInput outlives recompositions, so read the latest callback from a state
     // instead of capturing the one from the composition that started the gesture.
     val currentOnCommit by rememberUpdatedState(onCommit)
+    val currentOnMove by rememberUpdatedState(onMove)
+    fun drag(value: Float?) {
+        draggingValue = value
+        currentOnMove(value)
+    }
     val shown = (draggingValue ?: gainDb).coerceIn(range.start, range.endInclusive)
     val colors = ZeroTheme.colors
     val active = abs(shown) > 0.05f
@@ -108,12 +117,12 @@ private fun EqBandColumn(
                 value = shown,
                 valueRange = range,
                 step = step,
-                onValueChange = { draggingValue = it },
+                onValueChange = { drag(it) },
                 onCommit = {
-                    draggingValue = null
+                    drag(null)
                     currentOnCommit(it)
                 },
-                onCancel = { draggingValue = null },
+                onCancel = { drag(null) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(148.dp),
@@ -137,14 +146,14 @@ private fun EqBandColumn(
                         }
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            draggingValue = valueAt(down.position.y)
+                            drag(valueAt(down.position.y))
                             down.consume()
                             val completed = drag(down.id) { change ->
-                                draggingValue = valueAt(change.position.y)
+                                drag(valueAt(change.position.y))
                                 change.consume()
                             }
                             val finished = draggingValue
-                            draggingValue = null
+                            drag(null)
                             if (completed && finished != null) currentOnCommit(finished)
                         }
                     },

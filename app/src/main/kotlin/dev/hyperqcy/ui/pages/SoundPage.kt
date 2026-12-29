@@ -1,18 +1,14 @@
 package dev.hyperqcy.ui.pages
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.ChoiceChips
-import dev.hyperqcy.designsystem.HqCardInset
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.ModeOption
 import dev.hyperqcy.designsystem.ModeSelector
@@ -21,11 +17,14 @@ import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.eq.NamedCurve
 import dev.hyperqcy.eq.SoundSettings
 import dev.hyperqcy.protocol.ClassicEqualizer
+import dev.hyperqcy.protocol.EqCurveBand
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqPreset
+import dev.hyperqcy.protocol.EqPresetCurve
 import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.protocol.ToneSetting
+import dev.hyperqcy.protocol.asCurve
 import dev.hyperqcy.ui.PageItem
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsGroup
@@ -41,7 +40,7 @@ private val SpatialSoundConflict = SwitchConflict(
 )
 
 /**
- * The equaliser: the curve first, then the presets that choose it, then the bands that change it.
+ * The equaliser: the presets that choose a curve, then the curve with the bands that change it.
  *
  * Models report one of two equalisers. A parametric one ([eq], or [eqLeft] and [eqRight] when
  * each ear has its own) comes from the vendor panel; the others, the T13 ANC among them, keep
@@ -75,6 +74,8 @@ fun LazyListScope.SettingsSoundPage(
     onTone: (ToneSetting) -> Unit = {},
     onQuietListening: (Boolean) -> Unit = {},
     onOpen: (SettingsDestination) -> Unit = {},
+    /** What the quality page would show, or null when the headset reports nothing for it. */
+    quality: String? = null,
 ) {
     val perEar = eqLeft != null && eqRight != null
     val active: EqSettings? = when {
@@ -122,6 +123,17 @@ fun LazyListScope.SettingsSoundPage(
     if (onResetEq != null) {
         toneGroup(settings, onTone, onQuietListening)
         listeningGroup(settings, onOpen)
+    }
+
+    if (quality != null) {
+        SettingsGroup(key = "sound-quality", title = "Connection") {
+            ArrowPreference(
+                title = SettingsDestination.QUALITY.title,
+                summary = quality,
+                icon = HqIcons.Quality,
+                onClick = { onOpen(SettingsDestination.QUALITY) },
+            )
+        }
     }
 
     // Offered on every model: AutoEQ fits whichever equaliser the headset reports, and on a
@@ -183,13 +195,11 @@ private fun LazyListScope.parametricEqualizer(
     val presets = if (known.any { it.name == current.name }) known else known + current
     val hasSpatial = known.any { it.name == SPATIAL_SOUND }
 
-    SettingsGroup(key = "sound-preset", title = "Preset") {
-        if (drawn != null) {
-            EqCurveCard(drawn, caption = if (drawn.isVendorPreset) VENDOR_CURVE else USER_CURVE)
-        }
+    val strip = presets.map { PresetCard(it.name, EqPanelPresets.curveFor(deviceName, it.index)) }
+    PageItem(key = "sound-preset") {
         var pendingSpatial by remember { mutableStateOf<EqPreset?>(null) }
-        ChoiceChips(
-            options = presets.map { it.name },
+        PresetStrip(
+            presets = strip,
             selectedIndex = presets.indexOfFirst { it.name == current.name },
             onSelect = { index ->
                 val preset = presets[index]
@@ -199,7 +209,6 @@ private fun LazyListScope.parametricEqualizer(
                     onPreset(active, preset.index)
                 }
             },
-            modifier = Modifier.padding(horizontal = HqCardInset, vertical = 14.dp),
         )
         ConflictDialog(
             show = pendingSpatial != null,
@@ -211,29 +220,31 @@ private fun LazyListScope.parametricEqualizer(
             },
             onDismiss = { pendingSpatial = null },
         )
-        if (hasSpatial) {
-            Note("Spatial Sound and LDAC cannot be on at the same time.")
-        }
     }
 
-    SettingsGroup(key = "sound-bands", title = "Frequency bands") {
-        if (active.bands.isNotEmpty()) {
-            if (oldEqSliders) {
-                active.bands.forEachIndexed { index, band ->
-                    CommitSliderPreference(
-                        title = "${band.frequencyHz} Hz",
-                        value = band.gainCentiDb / 100f,
-                        onCommit = { onBand(active, index, (it * 100).toInt()) },
-                        valueRange = -12.7f..12.7f,
-                        valueText = { "%.1f dB".format(it) },
-                    )
-                }
+    SettingsGroup(key = "sound-bands") {
+        EqInstrument(
+            name = current.name,
+            caption = drawn?.let { if (it.isVendorPreset) VENDOR_CURVE else USER_CURVE },
+            drawn = drawn,
+            editable = active.takeIf { it.bands.isNotEmpty() }?.asCurve(),
+            bands = if (oldEqSliders) {
+                emptyList()
             } else {
-                EqBandsBoard(
-                    bands = active.bands.map { EqBandValue(it.frequencyHz, it.gainCentiDb / 100f) },
-                    range = -12.7f..12.7f,
-                    step = 0.1f,
-                    onCommit = { index, db -> onBand(active, index, (db * 100).toInt()) },
+                active.bands.map { EqBandValue(it.frequencyHz, it.gainCentiDb / 100f) }
+            },
+            range = -12.7f..12.7f,
+            step = 0.1f,
+            onCommit = { index, db -> onBand(active, index, (db * 100).roundToInt()) },
+        )
+        if (oldEqSliders) {
+            active.bands.forEachIndexed { index, band ->
+                CommitSliderPreference(
+                    title = "${band.frequencyHz} Hz",
+                    value = band.gainCentiDb / 100f,
+                    onCommit = { onBand(active, index, (it * 100).toInt()) },
+                    valueRange = -12.7f..12.7f,
+                    valueText = { "%.1f dB".format(it) },
                 )
             }
         }
@@ -262,6 +273,9 @@ private fun LazyListScope.parametricEqualizer(
                 icon = HqIcons.Tune,
                 onClick = onOpenBands,
             )
+        }
+        if (hasSpatial) {
+            Note("Spatial Sound and LDAC cannot be on at the same time.")
         }
     }
 
@@ -300,23 +314,36 @@ private fun LazyListScope.classicEqualizer(
         else -> eq.gains
     }
 
-    SettingsGroup(key = "sound-preset", title = "Preset") {
-        if (drawn != null) {
-            EqCurveCard(drawn, caption = if (drawn.isVendorPreset) VENDOR_CURVE else USER_CURVE)
-        }
-        ChoiceChips(
-            options = listOf("Custom curve") + (0 until presetCount).map { ClassicEqualizer.presetLabel(it) },
-            selectedIndex = if (eq.isCustom) 0 else reportedMode + 1,
+    val labels = listOf("Custom curve") + (0 until presetCount).map { ClassicEqualizer.presetLabel(it) }
+    val selected = if (eq.isCustom) 0 else reportedMode + 1
+    PageItem(key = "sound-preset") {
+        PresetStrip(
+            presets = labels.mapIndexed { index, label ->
+                PresetCard(label, if (index == 0) null else EqPanelPresets.curveFor(deviceName, index - 1))
+            },
+            selectedIndex = selected,
             // Index 0 is the user curve; the session writes a flat curve when no custom curve is
             // known yet instead of sending the preset filler with mode -1.
             onSelect = { onPreset(if (it <= 0) ClassicEqualizer.MODE_CUSTOM else it - 1) },
-            modifier = Modifier.padding(horizontal = HqCardInset, vertical = 14.dp),
         )
     }
 
-    SettingsGroup(key = "sound-bands", title = "Frequency bands") {
+    SettingsGroup(key = "sound-bands") {
         val range = -limit.toFloat()..limit.toFloat()
         val commit = { index: Int, db: Float -> onBand(index, db.roundToInt().coerceIn(-limit, limit), gains) }
+        val board = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
+            EqBandValue(hz, gains[index].toFloat())
+        }
+        EqInstrument(
+            name = labels[selected],
+            caption = drawn?.let { if (it.isVendorPreset) VENDOR_CURVE else USER_CURVE },
+            drawn = drawn,
+            editable = EqPresetCurve("", board.map { EqCurveBand(it.frequencyHz, it.gainDb) }),
+            bands = if (oldEqSliders) emptyList() else board,
+            range = range,
+            step = 1f,
+            onCommit = commit,
+        )
         if (oldEqSliders) {
             ClassicEqualizer.BAND_FREQUENCIES_HZ.forEachIndexed { index, hz ->
                 CommitSliderPreference(
@@ -327,15 +354,6 @@ private fun LazyListScope.classicEqualizer(
                     valueText = { "${it.toInt()} dB" },
                 )
             }
-        } else {
-            EqBandsBoard(
-                bands = ClassicEqualizer.BAND_FREQUENCIES_HZ.mapIndexed { index, hz ->
-                    EqBandValue(hz, gains[index].toFloat())
-                },
-                range = range,
-                step = 1f,
-                onCommit = commit,
-            )
         }
         if (!eq.isCustom) Note("Move a slider to edit this preset as your own curve.")
     }
