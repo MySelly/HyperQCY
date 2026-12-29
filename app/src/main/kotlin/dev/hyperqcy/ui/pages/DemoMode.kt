@@ -2,22 +2,28 @@ package dev.hyperqcy.ui.pages
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.lazy.LazyListState
+import com.zeroui.kit.motion.LocalReducedMotion
 import dev.hyperqcy.automation.DeviceAutomation
+import dev.hyperqcy.automation.automationSummary
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.i18n.UiLanguage
 import dev.hyperqcy.diagnostics.ProbeRun
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.Alarm
+import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
 import dev.hyperqcy.protocol.BatteryStatus
 import dev.hyperqcy.protocol.ClassicEqualizer
@@ -42,6 +48,7 @@ import dev.hyperqcy.protocol.withCurve
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsNav
 import dev.hyperqcy.ui.SettingsPageScaffold
+import dev.hyperqcy.ui.wash
 
 /**
  * Demo mode: the whole settings tree populated with sample QCY H3S data and no Bluetooth
@@ -64,6 +71,8 @@ fun DemoModeScreen(
     val current = nav.current ?: SettingsDestination.DEVICE
     val isRoot = current == SettingsDestination.DEVICE
 
+    val reducedMotion = LocalReducedMotion.current
+
     BackHandler {
         if (isRoot) onExit() else nav = nav.pop()
     }
@@ -71,66 +80,54 @@ fun DemoModeScreen(
     AnimatedContent(
         targetState = current,
         transitionSpec = {
-            val forward = targetState.ordinal >= initialState.ordinal
-            val offset = if (forward) 1 else -1
-            slideInHorizontally { it * offset } togetherWith
-                slideOutHorizontally { it * -offset }
+            if (reducedMotion) {
+                fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+            } else {
+                val offset = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                slideInHorizontally { it * offset } togetherWith
+                    slideOutHorizontally { it * -offset }
+            }
         },
         label = "demo-page",
     ) { destination ->
+        // Read from the page being drawn, not from the current one: while a page slides out it must
+        // keep its own title.
+        val pageIsRoot = destination == SettingsDestination.DEVICE
         SettingsPageScaffold(
-            title = destination.title,
-            onBack = if (isRoot) onExit else ({ nav = nav.pop() }),
-            subtitle = if (isRoot) "Demo · sample data" else "",
+            title = if (pageIsRoot) DEMO_NAME else destination.title,
+            onBack = if (pageIsRoot) onExit else ({ nav = nav.pop() }),
+            subtitle = if (pageIsRoot) "Demo · sample data" else "",
+            wash = destination.wash(state.noiseMode),
             listState = pageListStates.getOrPut(destination) { LazyListState() },
         ) {
             when (destination) {
                 SettingsDestination.DEVICE -> deviceHomeContent(
-                    deviceName = "QCY H3S",
-                    address = DEMO_ADDRESS,
-                    battery = BatteryStatus(78, 64, 85, false, true, false),
-                    firmware = DEMO_FIRMWARE,
-                    transportLabel = "JieLi RCSP",
-                    noiseSummary = "Noise cancellation · Indoor",
-                    soundSummary = "Pop · 10 bands",
-                    touchSummary = "6 gestures",
-                    headActionsSummary = "3 gestures",
-                    wearSummary = "On",
-                    inEarSummary = "On · Normal",
-                    gameSummary = "On",
-                    sleepSummary = "On",
-                    qualitySummary = "LDAC · Multipoint",
-                    pairedPhonesSummary = "2 phones",
-                    powerSummary = "30 min",
-                    ledSummary = "On · Effect 2",
-                    alarmsSummary = "1 alarm",
-                    advancedSummary = "AI ANC · Play mode",
-                    automationSummary = "Phone features",
-                    onOpen = { nav = nav.push(it) },
-                    onDisconnect = onExit,
-                    onForget = onExit,
+                    state = state.home(),
+                    actions = HomeActions(
+                        onOpen = { nav = nav.push(it) },
+                        onNoiseMode = state::selectNoiseMode,
+                        onGameMode = { state.gameMode = it },
+                        onGameConfig = state::setGame,
+                        onSleepMode = { state.sleepMode = it },
+                        onLdac = { state.ldac = it },
+                        onMultipoint = { state.multipoint = it },
+                        onWind = { state.windDetection = it },
+                        onSpaceAudio = { state.spaceAudio = it },
+                        onDisconnect = onExit,
+                        onForget = onExit,
+                    ),
                 )
 
                 SettingsDestination.NOISE -> SettingsNoisePage(
                     noiseMode = state.noiseMode,
                     anc = state.anc,
                     monitor = state.monitor,
-                    onMode = { mode ->
-                        state.noiseMode = mode
-                        state.anc = state.anc?.copy(mode = mode)
-                    },
-                    onScene = { scene ->
-                        state.anc = state.anc?.copy(
-                            mode = NoiseMode.ANC,
-                            subScene = scene.subScene,
-                            level = scene.noiseValue,
-                        )
-                        state.noiseMode = NoiseMode.ANC
-                    },
+                    onMode = state::selectNoiseMode,
+                    onScene = state::selectScene,
                     onLevel = { state.anc = state.anc?.copy(level = it) },
                     onMonitor = { state.monitor = it },
                     available = true,
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                 )
 
                 SettingsDestination.SOUND -> SettingsSoundPage(
@@ -140,7 +137,7 @@ fun DemoModeScreen(
                     earLeftSelected = true,
                     onSelectEar = {},
                     onPreset = { target, index ->
-                        val curve = EqPanelPresets.curveFor("QCY H3S", index)
+                        val curve = EqPanelPresets.curveFor(DEMO_NAME, index)
                         state.eq = if (curve != null) target.withCurve(index, curve) else target.withPreset(index)
                     },
                     onBand = { target, index, gain -> state.eq = target.withBandGain(index, gain) },
@@ -157,9 +154,9 @@ fun DemoModeScreen(
                     onClassicBand = { _, _, _ -> },
                     onClassicReset = {},
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     onPanelEq = { target ->
-                        EqPanelPresets.layoutFor("QCY H3S")?.let {
+                        EqPanelPresets.layoutFor(DEMO_NAME)?.let {
                             state.eq = target.onPanelLayout(it)
                         }
                     },
@@ -168,7 +165,7 @@ fun DemoModeScreen(
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     profiles = QcyAutoEqProfiles.profiles,
                     status = null,
                     savedProfileName = null,
@@ -179,7 +176,7 @@ fun DemoModeScreen(
                 SettingsDestination.TOUCH -> SettingsTouchPage(
                     settings = state.touch,
                     useButtonIds = false,
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     onAction = { gestureId, action ->
                         state.touch = state.touch.withAction(gestureId, action)
                     },
@@ -226,10 +223,8 @@ fun DemoModeScreen(
                     gameMode = state.gameMode,
                     gameConfig = state.gameConfig,
                     onGameMode = { state.gameMode = it },
-                    onGameConfig = { enabled, tip ->
-                        state.gameConfig = state.gameConfig?.copy(enabled = enabled, tipEnabled = tip)
-                    },
-                    deviceName = "QCY H3S",
+                    onGameConfig = state::setGame,
+                    deviceName = DEMO_NAME,
                 )
 
                 SettingsDestination.SLEEP -> SettingsSleepPage(
@@ -252,7 +247,7 @@ fun DemoModeScreen(
                     volumeLeft = state.volumeLeft,
                     volumeRight = state.volumeRight,
                     volumeMax = 15,
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     onLdac = { state.ldac = it },
                     onMultipoint = { state.multipoint = it },
                     onWind = { state.windDetection = it },
@@ -320,7 +315,7 @@ fun DemoModeScreen(
 
                 SettingsDestination.AUTOMATION -> SettingsAutomationPage(
                     config = state.automation,
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     notificationsAllowed = true,
                     onRequestNotifications = {},
                     onOpenNotificationSettings = {},
@@ -376,7 +371,7 @@ fun DemoModeScreen(
                 )
 
                 SettingsDestination.DEVICE_INFO -> SettingsDeviceInfoPage(
-                    deviceName = "QCY H3S",
+                    deviceName = DEMO_NAME,
                     address = DEMO_ADDRESS,
                     firmwareLeft = DEMO_FIRMWARE.leftString,
                     firmwareRight = DEMO_FIRMWARE.rightString,
@@ -422,9 +417,11 @@ fun DemoModeScreen(
     }
 }
 
+private const val DEMO_NAME = "QCY H3S"
+
 private const val DEMO_ADDRESS = "A4:C1:38:12:34:56"
 
-private val DEMO_FIRMWARE = FirmwareVersion(left = Triple(1, 0, 3), right = Triple(1, 0, 3))
+private val DEMO_FIRMWARE = FirmwareVersion(left = Triple(1, 0, 3))
 
 private val DemoAiAncStates = listOf(
     AiAncState(status = 1, noiseScene = 1, mode = 1, subScene = 0, noiseValue = 4),
@@ -452,12 +449,12 @@ private class DemoState {
     var wear by mutableStateOf<WearDetection?>(WearDetection(true, 1, 1, true))
     var inEarEnabled by mutableStateOf<Boolean?>(true)
     var inEarSensitivity by mutableStateOf<Int?>(1)
-    var gameMode by mutableStateOf<Boolean?>(true)
-    var gameConfig by mutableStateOf<GameConfig?>(GameConfig(true, true))
-    var sleepMode by mutableStateOf<Boolean?>(true)
+    var gameMode by mutableStateOf<Boolean?>(false)
+    var gameConfig by mutableStateOf<GameConfig?>(GameConfig(false, true))
+    var sleepMode by mutableStateOf<Boolean?>(false)
     var touchControls by mutableStateOf<Boolean?>(true)
     var ldac by mutableStateOf<Boolean?>(true)
-    var multipoint by mutableStateOf<Boolean?>(true)
+    var multipoint by mutableStateOf<Boolean?>(false)
     var windDetection by mutableStateOf<Boolean?>(false)
     var balance by mutableStateOf<Int?>(50)
     var promptVolume by mutableStateOf<Int?>(4)
@@ -485,14 +482,72 @@ private class DemoState {
     var aiAnc by mutableStateOf<AiAncState?>(DemoAiAncStates.first())
     var aiPick by mutableStateOf<SingleValuePicker?>(SingleValuePicker(enabled = true, index = 1))
     var compactness by mutableStateOf<Compactness?>(Compactness())
-    var pairName by mutableStateOf<String?>("QCY H3S")
+    var pairName by mutableStateOf<String?>(DEMO_NAME)
     var automation by mutableStateOf(DeviceAutomation(scheduleEnabled = true, lowBatteryAlerts = true))
+
+    fun selectNoiseMode(mode: NoiseMode) {
+        noiseMode = mode
+        anc = anc?.copy(mode = mode)
+    }
+
+    /** The scene code differs by model, so it is looked up the same way a real write does. */
+    fun selectScene(scene: AncScene) {
+        val maxLevel = AncScene.maxLevelFor(DEMO_NAME, scene)
+        noiseMode = NoiseMode.ANC
+        anc = AncSetting(
+            mode = NoiseMode.ANC,
+            subScene = AncScene.subSceneFor(DEMO_NAME, scene),
+            level = scene.noiseValue.coerceIn(0, maxLevel),
+        )
+    }
+
+    fun setGame(enabled: Boolean, tip: Boolean) {
+        gameConfig = gameConfig?.copy(enabled = enabled, tipEnabled = tip)
+    }
+
+    /** What a headset with these answers would put on the home screen. */
+    fun home(): HomeState = HomeState(
+        deviceName = DEMO_NAME,
+        address = DEMO_ADDRESS,
+        battery = BatteryStatus.aggregate(78),
+        firmware = DEMO_FIRMWARE.label,
+        transportLabel = "JieLi RCSP",
+        noiseMode = noiseMode,
+        anc = anc,
+        equalizer = eq,
+        touch = touch,
+        headActionsEnabled = headActionEnabled,
+        headActions = headActions,
+        wear = wear,
+        inEarEnabled = inEarEnabled,
+        inEarSensitivity = inEarSensitivity,
+        gameMode = gameMode,
+        gameConfig = gameConfig,
+        sleepMode = sleepMode,
+        ldac = ldac,
+        multipoint = multipoint,
+        windDetection = windDetection,
+        spaceAudio = spaceAudio,
+        pairedPhones = phones,
+        autoPowerOffMinutes = autoPowerOff,
+        ledSwitch = ledSwitch,
+        ledEffectIndex = ledEffect,
+        alarms = alarms,
+        envAdaptation = envAdaptation,
+        hearHealth = hearHealth,
+        playMode = playMode,
+        aiAnc = aiAnc,
+        compactness = compactness,
+        automationSummary = automationSummary(automation),
+        assumesNoiseAndSound = true,
+        assumesTouch = true,
+    )
 }
 
 /** The H3S "Pop" panel preset written into an editable curve. */
 private fun demoEq(presetIndex: Int): EqSettings {
     val base = EqSettings(QcyCommandId.EQ_PARAMS, presetIndex, 0, emptyList())
-    val curve = EqPanelPresets.curveFor("QCY H3S", presetIndex) ?: return base
+    val curve = EqPanelPresets.curveFor(DEMO_NAME, presetIndex) ?: return base
     return base.withCurve(presetIndex, curve)
 }
 

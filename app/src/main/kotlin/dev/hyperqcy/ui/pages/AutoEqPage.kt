@@ -1,15 +1,24 @@
 package dev.hyperqcy.ui.pages
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.AutoEqStatus
 import dev.hyperqcy.autoEqLimitDbFor
+import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.protocol.autoeq.AutoEqProfile
+import dev.hyperqcy.ui.PageItem
 import dev.hyperqcy.ui.SettingsGroup
 
 /**
@@ -27,34 +36,35 @@ fun LazyListScope.SettingsAutoEqPage(
     onApply: (AutoEqProfile) -> Unit,
     onClearSaved: () -> Unit,
 ) {
-    SettingsGroup(key = "autoeq-about", title = "AutoEQ") {
-        ArrowPreference(
-            title = "How it works",
-            summary = "AutoEq computes correction curves from published headphone " +
-                "measurements. HyperQCY samples the selected curve at the bands this headset " +
-                "reports and writes it to the headset's own equaliser.",
-            onClick = null,
-            enabled = false,
-        )
-        ArrowPreference(
-            title = "Data",
-            summary = "AutoEq by jaakkopasanen · MIT · measurements by Regan Cipher, DHRME, " +
-                "Filk and Harpo",
-            onClick = null,
-            enabled = false,
-        )
-    }
-
     if (profiles.isEmpty()) {
-        SettingsGroup(key = "autoeq-empty") {
-            ArrowPreference(
-                title = "No profiles available",
-                summary = "This build was compiled without AutoEq data.",
-                onClick = null,
-                enabled = false,
-            )
+        PageItem(key = "autoeq-empty") {
+            Note("No profiles available. This build was compiled without AutoEq data.")
         }
         return
+    }
+
+    when (status) {
+        is AutoEqStatus.Applied -> SettingsGroup(key = "autoeq-status") {
+            ArrowPreference(
+                title = "Applied to the headset",
+                summary = status.profileName + " · " + status.bandCount + " bands" +
+                    if (status.classic) {
+                        " · graphic equaliser, scaled to ±" + autoEqLimitDbFor(deviceName) + " dB"
+                    } else {
+                        ""
+                    },
+                icon = HqIcons.Check,
+            )
+        }
+
+        is AutoEqStatus.Unavailable -> PageItem(key = "autoeq-status") {
+            Note(
+                "This headset does not report an equaliser, so no AutoEQ profile can be applied.",
+                icon = HqIcons.Warning,
+            )
+        }
+
+        null -> Unit
     }
 
     // The remembered device names its model, so a matching profile is preselected. ANC
@@ -70,70 +80,51 @@ fun LazyListScope.SettingsAutoEqPage(
             items = profiles.map { it.name },
             selectedIndex = profiles.indexOf(active).coerceAtLeast(0),
             title = "Correction profile",
-            summary = active.name,
+            icon = HqIcons.Headset,
             onSelectedIndexChange = { index ->
-                profiles.getOrNull(index)?.let { selected = profiles.indexOf(it) }
+                if (index in profiles.indices) selected = index
             },
         )
-        ArrowPreference(
-            title = "Measured by",
-            summary = active.source,
-            onClick = null,
-            enabled = false,
-        )
+        ArrowPreference(title = "Measured by", value = active.source)
         ArrowPreference(
             title = "Curve",
-            summary = "${active.filters.size} filters · %+.1f dB preamp".format(active.preampDb),
-            onClick = null,
-            enabled = false,
+            value = "${active.filters.size} filters · %+.1f dB preamp".format(active.preampDb),
         )
-        ArrowPreference(
-            title = "Apply to headset",
-            summary = "Writes this curve to the headset equaliser, replacing the current one",
+        ActionButton(
+            text = "Apply to headset",
             onClick = { onApply(active) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         )
+    }
+
+    SettingsGroup(key = "autoeq-saved") {
         ArrowPreference(
             title = "Saved for this headset",
-            summary = savedProfileName ?: "Not set",
-            onClick = null,
-            enabled = false,
+            summary = "A saved profile is applied again automatically after every reconnect",
+            value = savedProfileName ?: "Not set",
+            icon = HqIcons.Link,
         )
         if (savedProfileName != null) {
             ArrowPreference(
                 title = "Remove saved profile",
-                summary = "A saved profile is applied again automatically after every " +
-                    "reconnect; removing it also stops that",
+                icon = HqIcons.Trash,
+                titleColor = ZeroTheme.colors.danger,
                 onClick = onClearSaved,
             )
         }
     }
 
-    when (status) {
-        is AutoEqStatus.Applied -> SettingsGroup(key = "autoeq-status", title = "Status") {
-            ArrowPreference(
-                title = "Applied to the headset",
-                summary = status.profileName + " · " + status.bandCount + " bands" +
-                    if (status.classic) {
-                        " · graphic equaliser, scaled to ±" + autoEqLimitDbFor(deviceName) + " dB"
-                    } else {
-                        ""
-                    },
-                onClick = null,
-                enabled = false,
-            )
-        }
-
-        is AutoEqStatus.Unavailable -> SettingsGroup(key = "autoeq-status", title = "Status") {
-            ArrowPreference(
-                title = "No equaliser reported",
-                summary = "This headset does not report an equaliser, so no AutoEQ profile " +
-                    "can be applied.",
-                onClick = null,
-                enabled = false,
-            )
-        }
-
-        null -> Unit
+    PageItem(key = "autoeq-about") {
+        Note(
+            "AutoEq computes correction curves from published headphone measurements. HyperQCY " +
+                "samples the selected curve at the bands this headset reports and writes it to " +
+                "the headset's own equaliser, replacing the current one.",
+        )
+        Note(
+            "Data: AutoEq by jaakkopasanen · MIT · measurements by Regan Cipher, DHRME, Filk " +
+                "and Harpo",
+            icon = null,
+        )
     }
 }
 

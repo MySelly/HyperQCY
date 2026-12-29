@@ -44,17 +44,20 @@ import com.zeroui.kit.theme.PaletteStyle
 import com.zeroui.kit.theme.TopBarStyle
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.AppearanceCode
-import dev.hyperqcy.rememberSupportedRefreshRates
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
+import dev.hyperqcy.designsystem.HqCardInset
+import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.InterfaceStyle
+import dev.hyperqcy.designsystem.ModeOption
+import dev.hyperqcy.designsystem.ModeSelector
 import dev.hyperqcy.designsystem.OverlayDialog
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.designsystem.SliderPreference
 import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.TextField
+import dev.hyperqcy.rememberSupportedRefreshRates
 import dev.hyperqcy.ui.SettingsGroup
 import kotlin.math.roundToInt
 
@@ -74,15 +77,12 @@ fun LazyListScope.SettingsAppearancePage(
     }
 
     SettingsGroup(key = "appearance-theme", title = "Theme") {
-        OverlayDropdownPreference(
-            items = DarkModeChoices.map { it.second },
+        ModeSelector(
+            options = DarkModeChoices.map { ModeOption(it.second) },
             selectedIndex = DarkModeChoices.indexOfFirst { it.first == settings.darkMode }
                 .coerceAtLeast(0),
-            title = "Appearance mode",
-            summary = darkModeLabel(settings.darkMode),
-            onSelectedIndexChange = { index ->
-                DarkModeChoices.getOrNull(index)?.first?.let { onChange(settings.copy(darkMode = it)) }
-            },
+            onSelect = { index -> onChange(settings.copy(darkMode = DarkModeChoices[index].first)) },
+            modifier = Modifier.padding(horizontal = HqCardInset, vertical = 8.dp),
         )
         SwitchPreference(
             title = "Dynamic colour",
@@ -101,8 +101,6 @@ fun LazyListScope.SettingsAppearancePage(
                 selectedIndex = PaletteStyleChoices.indexOfFirst { it.first == settings.palette }
                     .coerceAtLeast(0),
                 title = "Palette style",
-                summary = PaletteStyleChoices
-                    .firstOrNull { it.first == settings.palette }?.second,
                 onSelectedIndexChange = { index ->
                     PaletteStyleChoices.getOrNull(index)?.first?.let {
                         onChange(settings.copy(palette = it))
@@ -122,17 +120,14 @@ fun LazyListScope.SettingsAppearancePage(
 
     SettingsGroup(key = "appearance-interface", title = "Interface") {
         val material = settings.interfaceStyle == InterfaceStyle.Material
-        OverlayDropdownPreference(
-            items = InterfaceStyleChoices.map { it.second },
+        ModeSelector(
+            options = InterfaceStyleChoices.map { ModeOption(it.second) },
             selectedIndex = InterfaceStyleChoices
                 .indexOfFirst { it.first == settings.interfaceStyle }.coerceAtLeast(0),
-            title = "Interface style",
-            summary = interfaceStyleLabel(settings.interfaceStyle),
-            onSelectedIndexChange = { index ->
-                InterfaceStyleChoices.getOrNull(index)?.first?.let {
-                    onChange(settings.copy(interfaceStyle = it))
-                }
+            onSelect = { index ->
+                onChange(settings.copy(interfaceStyle = InterfaceStyleChoices[index].first))
             },
+            modifier = Modifier.padding(horizontal = HqCardInset, vertical = 8.dp),
         )
         // Glass and squircles belong to the Miuix family; Material has its own surfaces.
         if (!material) {
@@ -141,7 +136,6 @@ fun LazyListScope.SettingsAppearancePage(
                 selectedIndex = GlassModeChoices.indexOfFirst { it.first == settings.glassMode }
                     .coerceAtLeast(0),
                 title = "Advanced material",
-                summary = GlassModeChoices.firstOrNull { it.first == settings.glassMode }?.second,
                 onSelectedIndexChange = { index ->
                     GlassModeChoices.getOrNull(index)?.first?.let {
                         onChange(settings.copy(glassMode = it))
@@ -163,7 +157,6 @@ fun LazyListScope.SettingsAppearancePage(
             selectedIndex = ListDensityChoices.indexOfFirst { it.first == settings.listDensity }
                 .coerceAtLeast(0),
             title = "List density",
-            summary = ListDensityChoices.firstOrNull { it.first == settings.listDensity }?.second,
             onSelectedIndexChange = { index ->
                 ListDensityChoices.getOrNull(index)?.first?.let {
                     onChange(settings.copy(listDensity = it))
@@ -175,7 +168,6 @@ fun LazyListScope.SettingsAppearancePage(
             selectedIndex = TopBarChoices.indexOfFirst { it.first == settings.topBar }
                 .coerceAtLeast(0),
             title = "Title bar",
-            summary = TopBarChoices.firstOrNull { it.first == settings.topBar }?.second,
             onSelectedIndexChange = { index ->
                 TopBarChoices.getOrNull(index)?.first?.let { onChange(settings.copy(topBar = it)) }
             },
@@ -201,8 +193,8 @@ fun LazyListScope.SettingsAppearancePage(
             onCheckedChange = { onChange(settings.copy(elasticScroll = it)) },
         )
         SwitchPreference(
-            title = "Old EQ design",
-            summary = "Use rows of horizontal sliders instead of the side-by-side board",
+            title = "Horizontal sliders",
+            summary = "One row for each band instead of the side-by-side board",
             checked = settings.oldEqSliders,
             onCheckedChange = { onChange(settings.copy(oldEqSliders = it)) },
         )
@@ -211,8 +203,6 @@ fun LazyListScope.SettingsAppearancePage(
             selectedIndex = DialogPositionChoices
                 .indexOfFirst { it.first == settings.dialogPosition }.coerceAtLeast(0),
             title = "Dialogs",
-            summary = DialogPositionChoices
-                .firstOrNull { it.first == settings.dialogPosition }?.second,
             onSelectedIndexChange = { index ->
                 DialogPositionChoices.getOrNull(index)?.first?.let {
                     onChange(settings.copy(dialogPosition = it))
@@ -227,7 +217,6 @@ fun LazyListScope.SettingsAppearancePage(
             selectedIndex = MotionModeChoices.indexOfFirst { it.first == settings.motion }
                 .coerceAtLeast(0),
             title = "Animations",
-            summary = MotionModeChoices.firstOrNull { it.first == settings.motion }?.second,
             onSelectedIndexChange = { index ->
                 MotionModeChoices.getOrNull(index)?.first?.let {
                     onChange(settings.copy(motion = it))
@@ -285,8 +274,6 @@ private fun KeyColorRow(
         ArrowPreference(
             title = "Accent colour",
             summary = "The colour the interface is tinted with",
-            onClick = null,
-            enabled = false,
         )
         LazyRow(
             modifier = Modifier
@@ -393,7 +380,6 @@ private fun RefreshRateRow(
         items = items,
         selectedIndex = selected,
         title = "Refresh rate",
-        summary = items[selected],
         onSelectedIndexChange = { index ->
             val value = when (index) {
                 0 -> HighRefreshRate.SYSTEM
@@ -419,6 +405,7 @@ private fun AppearanceManageRows(
 
     ArrowPreference(
         title = "Share appearance",
+        icon = HqIcons.Share,
         summary = "Copy a code that carries these choices to another phone",
         onClick = {
             code = AppearanceCode.export(settings)
@@ -427,11 +414,13 @@ private fun AppearanceManageRows(
     )
     ArrowPreference(
         title = "Apply a code",
+        icon = HqIcons.Paste,
         summary = "Paste an appearance code from elsewhere",
         onClick = { showApply = true },
     )
     ArrowPreference(
         title = "Reset appearance",
+        icon = HqIcons.Reset,
         summary = "Go back to the app's original look",
         onClick = { showReset = true },
     )
@@ -450,21 +439,14 @@ private fun AppearanceManageRows(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(text = code, style = ZeroTheme.typography.caption)
-                Button(
-                    onClick = {
+                DialogActions(
+                    confirmLabel = "Copy code",
+                    onConfirm = {
                         context.copyToClipboard(code)
                         showShare = false
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Copy code")
-                }
-                Button(
-                    onClick = { showShare = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel")
-                }
+                    onDismiss = { showShare = false },
+                )
             }
         }
     }
@@ -500,8 +482,9 @@ private fun AppearanceManageRows(
                         color = ZeroTheme.colors.danger,
                     )
                 }
-                Button(
-                    onClick = {
+                DialogActions(
+                    confirmLabel = "Apply",
+                    onConfirm = {
                         val applied = AppearanceCode.apply(settings, input)
                         if (applied == null) {
                             invalid = true
@@ -510,16 +493,8 @@ private fun AppearanceManageRows(
                             showApply = false
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Apply")
-                }
-                Button(
-                    onClick = { showApply = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel")
-                }
+                    onDismiss = { showApply = false },
+                )
             }
         }
     }
@@ -531,28 +506,15 @@ private fun AppearanceManageRows(
             summary = "Interface style, colours, layout and motion go back to their defaults.",
             onDismissRequest = { showReset = false },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        showReset = false
-                        onChange(AppearanceSettings(refreshRate = settings.refreshRate))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Reset")
-                }
-                Button(
-                    onClick = { showReset = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel")
-                }
-            }
+            DialogActions(
+                confirmLabel = "Reset",
+                onConfirm = {
+                    showReset = false
+                    onChange(AppearanceSettings(refreshRate = settings.refreshRate))
+                },
+                onDismiss = { showReset = false },
+                danger = true,
+            )
         }
     }
 }
@@ -584,19 +546,12 @@ private fun CustomKeyColorDialog(
                 label = "#RRGGBB",
                 singleLine = true,
             )
-            Button(
-                onClick = { parsed?.let(onConfirm) },
-                enabled = parsed != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "Apply")
-            }
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "Cancel")
-            }
+            DialogActions(
+                confirmLabel = "Apply",
+                onConfirm = { parsed?.let(onConfirm) },
+                onDismiss = onDismiss,
+                confirmEnabled = parsed != null,
+            )
         }
     }
 }

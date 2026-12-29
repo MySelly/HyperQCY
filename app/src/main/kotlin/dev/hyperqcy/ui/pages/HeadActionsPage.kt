@@ -3,14 +3,16 @@ package dev.hyperqcy.ui.pages
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.OverlayDropdownPreference
+import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.protocol.HeadActionCatalog
 import dev.hyperqcy.protocol.HeadActionEvent
 import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchSettings
+import dev.hyperqcy.ui.PageItem
 import dev.hyperqcy.ui.SettingsGroup
-import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.OverlayDropdownPreference
-import dev.hyperqcy.designsystem.SwitchPreference
 
 /**
  * Head-gesture action config (cmds 80/81, APK panel type 114
@@ -36,13 +38,13 @@ fun LazyListScope.SettingsHeadActionsPage(
     onAssign: (eventId: Int, funCmd: Int) -> Unit,
 ) {
     if (enabled == null && actions == null) {
-        SettingsGroup(key = "head-actions") {
+        PageItem(key = "head-actions") {
             NotReportedRow()
         }
         return
     }
 
-    SettingsGroup(key = "head-actions-master", title = "Head controls") {
+    SettingsGroup(key = "head-actions-master") {
         HeadActionsMasterRow(enabled = enabled, onEnabled = onEnabled)
     }
 
@@ -83,6 +85,7 @@ private fun HeadActionsMasterRow(
 ) {
     SwitchPreference(
         title = "Head controls",
+        icon = HqIcons.Nod,
         summary = when (enabled) {
             true -> "Answer calls and control playback with head movements"
             false -> "Off — head movements do nothing"
@@ -99,8 +102,6 @@ private fun GestureEmptyRow() {
     ArrowPreference(
         title = "No gestures",
         summary = "The headset has not listed any head gestures",
-        onClick = null,
-        enabled = false,
     )
 }
 

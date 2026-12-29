@@ -66,6 +66,11 @@ core/protocol       saf Kotlin çerçeveleme, komutlar ve modeller; birim testle
 core/bluetooth      tarama, GATT bağlantısı ve üst düzey cihaz oturumu
 ```
 
+Ana sayfa kulaklığın çevresinde kurulur: rengi ve ses dalgaları gürültü modunu izleyen model
+çizimi, büyük rakamlarla pil, gürültü anahtarı ve en sık açılıp kapatılanlar için hızlı kutular.
+Geri kalan her şey, güncel değeri sonunda duran bir satırdır; çoğu ayar sayfası açılmadan
+okunur. Kulaklığın bildirmediği bir denetim çizilmez.
+
 Ekranlar bir bileşen ailesine doğrudan bağlanmak yerine küçük bir tasarım sistemi cephesi
 (`ui/designsystem`) kullanır. Cephe [ZeroUI](https://github.com/yukonga/ZeroUI) kitine yönlendirir;
 kit ya Miuix (HyperOS tarzı) ya da Material 3 çizer; **Görünüm** çalışma anında ikisi arasında

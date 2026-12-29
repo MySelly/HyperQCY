@@ -17,13 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.zeroui.kit.theme.ZeroTheme
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
+import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.OverlayDialog
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.TextField
-import dev.hyperqcy.protocol.EqShareKind
 import dev.hyperqcy.protocol.EqShareCode
+import dev.hyperqcy.protocol.EqShareKind
 import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.ui.SettingsGroup
 
@@ -44,8 +46,9 @@ fun LazyListScope.EqShareGroup(
 
         ArrowPreference(
             title = "Share this EQ",
+            icon = HqIcons.Share,
             summary = if (shared != null) {
-                "Create a code to send to a friend · ${shared.bandSummary()} · equaliser only"
+                "Create a code to send to a friend"
             } else {
                 "No equaliser curve reported by this headset yet"
             },
@@ -59,7 +62,8 @@ fun LazyListScope.EqShareGroup(
         )
         ArrowPreference(
             title = "Import an EQ",
-            summary = "Paste an equaliser code shared by another HyperQCY user",
+            icon = HqIcons.Paste,
+            summary = "Paste a code from another HyperQCY user",
             onClick = { showImport = true },
         )
 
@@ -78,16 +82,16 @@ fun LazyListScope.EqShareGroup(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(text = code, style = ZeroTheme.typography.caption)
-                    Button(
+                    ActionButton(
+                        text = "Copy code",
                         onClick = {
                             context.copyEqCodeToClipboard(code)
                             showShare = false
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Copy code")
-                    }
-                    Button(
+                    )
+                    ActionButton(
+                        text = "Share via…",
                         onClick = {
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -99,15 +103,14 @@ fun LazyListScope.EqShareGroup(
                             showShare = false
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Share via…")
-                    }
-                    Button(
+                        style = ActionStyle.Quiet,
+                    )
+                    ActionButton(
+                        text = "Cancel",
                         onClick = { showShare = false },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Cancel")
-                    }
+                        style = ActionStyle.Quiet,
+                    )
                 }
             }
         }
@@ -152,7 +155,8 @@ fun LazyListScope.EqShareGroup(
                             style = ZeroTheme.typography.caption,
                         )
                     }
-                    Button(
+                    ActionButton(
+                        text = "Apply",
                         onClick = {
                             val parsed = EqShareCode.parse(input)
                             if (parsed == null) {
@@ -163,15 +167,13 @@ fun LazyListScope.EqShareGroup(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Apply")
-                    }
-                    Button(
+                    )
+                    ActionButton(
+                        text = "Cancel",
                         onClick = { showImport = false },
                         modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(text = "Cancel")
-                    }
+                        style = ActionStyle.Quiet,
+                    )
                 }
             }
         }

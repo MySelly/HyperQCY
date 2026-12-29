@@ -25,8 +25,8 @@ val LocalUiLanguage = staticCompositionLocalOf { UiLanguage.System }
  * Translates an English UI literal into the active language.
  *
  * The English text is the key, so screens keep their readable literals and an untranslated
- * string simply falls back to English. Only whole literals are matched: a string the screens
- * build by concatenation or interpolation will not match and stays English.
+ * string simply falls back to English. Text the screens compose at run time is matched too:
+ * see [translate].
  */
 @Composable
 @ReadOnlyComposable
@@ -39,6 +39,10 @@ fun tr(text: String): String = translate(
 /**
  * Translates [text] outside composition, for messages that leave the Compose tree such as
  * toasts and notifications. Falls back to English for an unknown literal.
+ *
+ * Composed text is looked up in this order: the whole string; the string with every number
+ * replaced by `#` ("3 devices" is the entry "# devices"); a phrase around a name
+ * ("Delete Pixel 9?" is the entry "Delete *?"); and last each part between " · " by itself.
  */
 fun translate(text: String, language: UiLanguage, systemLanguage: String): String {
     if (text.isEmpty()) return text
@@ -47,8 +51,55 @@ fun translate(text: String, language: UiLanguage, systemLanguage: String): Strin
         UiLanguage.Turkish -> true
         UiLanguage.System -> systemLanguage == "tr"
     }
-    return if (turkish) TurkishStrings[text] ?: text else text
+    return if (turkish) turkish(text) ?: text else text
 }
+
+private const val PART_SEPARATOR = " · "
+private val Digits = Regex("\\d+")
+
+private fun turkish(text: String): String? =
+    TurkishStrings[text] ?: turkishWithNumbers(text) ?: turkishAroundName(text) ?: turkishParts(text)
+
+private fun turkishWithNumbers(text: String): String? {
+    val numbers = Digits.findAll(text).map { it.value }.toList()
+    if (numbers.isEmpty()) return null
+    val pieces = TurkishStrings[Digits.replace(text, "#")]?.split('#') ?: return null
+    return buildString {
+        pieces.forEachIndexed { index, piece ->
+            if (index > 0) append(numbers.getOrElse(index - 1) { "#" })
+            append(piece)
+        }
+    }
+}
+
+private fun turkishAroundName(text: String): String? {
+    for ((english, turkish) in TurkishPhrases) {
+        val (before, after) = english.split('*')
+        if (text.length <= before.length + after.length) continue
+        if (!text.startsWith(before) || !text.endsWith(after)) continue
+        val name = text.substring(before.length, text.length - after.length)
+        // The name may itself be composed text, as in "Saved: Noise cancellation · Bass".
+        return turkish.replace("*", turkish(name) ?: name)
+    }
+    return null
+}
+
+private fun turkishParts(text: String): String? {
+    if (PART_SEPARATOR !in text) return null
+    return text.split(PART_SEPARATOR).joinToString(PART_SEPARATOR) { turkish(it) ?: it }
+}
+
+/** Phrases around a name, keyed by the English phrase with `*` where the name goes. */
+private val TurkishPhrases: Map<String, String> = mapOf(
+    "Delete *?" to "* silinsin mi?",
+    "Disconnect *?" to "* bağlantısı kesilsin mi?",
+    "Profile for *" to "* profili",
+    "Saved: *" to "Kayıtlı: *",
+    "Restores *" to "Geri yüklenir: *",
+    "Currently Using: *" to "Kullanılan: *",
+    "* dB preamp" to "* dB ön kazanç",
+    "Access granted for *" to "* için erişim verildi",
+)
 
 /** Turkish translations, keyed by the English literal. */
 private val TurkishStrings: Map<String, String> = mapOf(
@@ -334,7 +385,7 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Device name" to "Cihaz adı",
     "Delete alarm" to "Alarmı sil",
     "Delete alarm?" to "Alarm silinsin mi?",
-    "Default Settings" to "Varsayılan ayarlar",
+    "Default Settings" to "Sıfırla",
     "Restart" to "Yeniden başlat",
     "Start probe" to "Taramayı başlat",
     "Keep testing" to "Teste devam et",
@@ -377,7 +428,7 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Connecting to the headset…" to "Kulaklığa bağlanılıyor…",
     "Connection" to "Bağlantı",
     "Cancel connection" to "Bağlantıyı iptal et",
-    "A headset that does not answer can take a minute" to "Yanıt vermeyen bir kulaklık bir dakika sürebilir",
+    "A headset that does not answer can take a minute" to "Kulaklık yanıt vermiyorsa bu bir dakika sürebilir",
     "Allow notifications" to "Bildirimlere izin ver",
     "Alerts stay hidden until HyperQCY may post notifications" to "HyperQCY bildirim gönderemediği sürece uyarılar görünmez",
     "Looking for QCY headsets…" to "QCY kulaklıklar aranıyor…",
@@ -507,7 +558,7 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Bass boost" to "Bas güçlendirme",
     "Treble boost" to "Tiz güçlendirme",
     "Standard" to "Standart",
-    "AI ANC" to "AI ANC",
+    "AI ANC" to "YZ ANC",
     "AI ANC configs" to "AI ANC yapılandırmaları",
     "AI ANC configs v2" to "AI ANC yapılandırmaları v2",
     "AI ANC preview" to "AI ANC önizlemesi",
@@ -762,4 +813,210 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Probe report" to "Tarama raporu",
     "USB probe report" to "USB tarama raporu",
     "Generate report" to "Rapor oluştur",
+
+    // --- text composed with numbers ---
+    "# devices" to "# cihaz",
+    "Device value #" to "Cihaz değeri #",
+    "# hours" to "# saat",
+    "# hour" to "# saat",
+    "# min" to "# dk",
+    "Level #" to "Seviye #",
+    "# gestures" to "# hareket",
+    "Sensitivity #" to "Hassasiyet #",
+    "Effect #" to "Efekt #",
+    "# alarms" to "# alarm",
+    "# alarm" to "# alarm",
+    "# connected" to "# bağlı",
+    "# in history" to "# geçmişte",
+    "# bands" to "# bant",
+    "# filters" to "# filtre",
+    "Preset #" to "Hazır ayar #",
+    "Sleep # min" to "Uyku # dk",
+    "Schedule #:#–#:#" to "Zamanlama #:#–#:#",
+    "Activity #" to "Etkinlik #",
+    "Environment #" to "Ortam #",
+    "Function #" to "İşlev #",
+    "Interface #" to "Arayüz #",
+    "Gesture #" to "Hareket #",
+    "report ##" to "bildirim ##",
+    "Button #" to "Tuş #",
+    "Left button #" to "Sol tuş #",
+    "Right button #" to "Sağ tuş #",
+    "Headphone button #" to "Kulaklık tuşu #",
+    "RSSI -#" to "RSSI -#",
+    "Left #%" to "Sol %#",
+    "Right #%" to "Sağ %#",
+    "After # min without audio" to "# dk ses çalmayınca",
+    "The headset can store up to #" to "Kulaklık en fazla # alarm saklar",
+    "Up to # alarms on the headset" to "Kulaklıkta en fazla # alarm",
+    "Up to # phones can stay linked" to "En fazla # telefon bağlı kalabilir",
+    "# ids answered empty" to "# kimlik boş yanıt verdi",
+    "# ids stayed silent" to "# kimlik yanıt vermedi",
+    "# distinct frames" to "# farklı çerçeve",
+    "# with data" to "# veri içeren",
+    "# ack only" to "# yalnızca onay",
+
+    // --- device names for presets, scenes and sound effects ---
+    "Default" to "Varsayılan",
+    "Pop" to "Pop",
+    "Bass" to "Bas",
+    "Rock" to "Rock",
+    "Soft" to "Yumuşak",
+    "Classic" to "Klasik",
+    "Commuting" to "Yolculuk",
+    "Noisy" to "Gürültülü",
+    "Anti-wind" to "Rüzgâr engelleme",
+    "Music" to "Müzik",
+    "Game" to "Oyun",
+    "Film" to "Film",
+    "10-band graphic" to "10 bant grafik",
+    "parametric" to "parametrik",
+
+    // --- redesigned pages ---
+    "Controls" to "Kontroller",
+    "Maintainer" to "Geliştirici",
+    "1 hour" to "1 saat",
+    "15 min" to "15 dk",
+    "Current curve" to "Geçerli eğri",
+    "The headset numbers these; it does not name them" to
+        "Kulaklık bunları numaralar, ad vermez",
+    "This headset has not reported this feature yet." to "Bu kulaklık bu özelliği henüz bildirmedi.",
+    "The headset has not reported its gestures yet. You can still choose one below." to
+        "Kulaklık hareketlerini henüz bildirmedi. Yine de aşağıdan seçebilirsiniz.",
+    "No profiles available. This build was compiled without AutoEq data." to
+        "Profil yok. Bu derleme AutoEq verisi olmadan oluşturuldu.",
+    "A saved profile is applied again automatically after every reconnect" to
+        "Kayıtlı profil her yeniden bağlanışta otomatik uygulanır",
+    "Create a code to send to a friend" to "Arkadaşınıza göndermek için kod oluşturun",
+    "Paste a code from another HyperQCY user" to "Başka bir HyperQCY kullanıcısının kodunu yapıştırın",
+    "When you take it off" to "Çıkardığınızda",
+    "Reduces audio delay for games and video" to "Oyun ve videoda ses gecikmesini azaltır",
+    "Correction curve data by jaakkopasanen · MIT" to "Düzeltme eğrisi verisi: jaakkopasanen · MIT",
+    "LDAC and Multipoint cannot be on at the same time; turning one on turns the other off." to
+        "LDAC ve çoklu bağlantı aynı anda açık olamaz; birini açmak diğerini kapatır.",
+    "Space audio and LDAC cannot be on at the same time." to
+        "Uzamsal ses ve LDAC aynı anda açık olamaz.",
+    "Spatial Sound and LDAC cannot be on at the same time." to
+        "Uzamsal ses ve LDAC aynı anda açık olamaz.",
+    "Volume and balance" to "Ses düzeyi ve denge",
+    "Left volume" to "Sol ses düzeyi",
+    "Right volume" to "Sağ ses düzeyi",
+    "The vendor's curve for this preset" to "Üreticinin bu hazır ayar için eğrisi",
+    "The curve reported by the headset" to "Kulaklığın bildirdiği eğri",
+    "Horizontal sliders" to "Yatay kaydırıcılar",
+    "One row for each band instead of the side-by-side board" to
+        "Yan yana pano yerine her bant için bir satır",
+    "Adds the bands that the current preset does not have" to
+        "Geçerli hazır ayarda olmayan bantları ekler",
+    "Move a slider to edit this preset as your own curve." to
+        "Bu hazır ayarı kendi eğriniz olarak düzenlemek için bir kaydırıcıyı oynatın.",
+    "Find your headset" to "Kulaklığınızı bulun",
+    "Nearby headsets appear here as they answer" to "Yakındaki kulaklıklar yanıt verdikçe burada görünür",
+    "Take the headset out of its case or switch it on, then search." to
+        "Kulaklığı kutusundan çıkarın veya açın, sonra arayın.",
+    "Bluetooth access needed" to "Bluetooth erişimi gerekli",
+    "Allow access" to "Erişime izin ver",
+    "Stop searching" to "Aramayı durdur",
+    "Without a headset" to "Kulaklık olmadan",
+    "Detected" to "Algılandı",
+
+    // --- USB probe ---
+    "Diff copied" to "Fark kopyalandı",
+    "Could not read USB devices" to "USB aygıtları okunamadı",
+    "Lists every attached USB device with its configurations, interfaces and endpoints — saved to Download/HyperQCY" to
+        "Bağlı her USB aygıtını yapılandırmaları, arayüzleri ve uç noktalarıyla listeler; Download/HyperQCY klasörüne kaydeder",
+    "Listening 4 s for HID input — press headset buttons now" to
+        "4 sn HID girişi dinleniyor; şimdi kulaklık tuşlarına basın",
+    "USB report saved" to "USB raporu kaydedildi",
+    "Could not save USB report" to "USB raporu kaydedilemedi",
+    "Generating…" to "Oluşturuluyor…",
+    "Share USB probe report" to "USB tarama raporunu paylaş",
+    "USB access request is unavailable" to "USB erişim isteği kullanılamıyor",
+    "USB access request failed" to "USB erişim isteği başarısız",
+    "Unavailable" to "Kullanılamıyor",
+    "Endpoint unavailable" to "Uç nokta kullanılamıyor",
+    "Defined at interface" to "Arayüzde tanımlı",
+    "Audio" to "Ses",
+    "Communications" to "İletişim",
+    "Physical" to "Fiziksel",
+    "Image" to "Görüntü",
+    "Printer" to "Yazıcı",
+    "Mass storage" to "Yığın depolama",
+    "Hub" to "Çoklayıcı",
+    "CDC data" to "CDC verisi",
+    "Smart card" to "Akıllı kart",
+    "Content security" to "İçerik güvenliği",
+    "Video" to "Video",
+    "Personal healthcare" to "Kişisel sağlık",
+    "Audio/Video" to "Ses/Video",
+    "Billboard" to "Billboard",
+    "USB Type-C bridge" to "USB Type-C köprüsü",
+    "Diagnostic" to "Tanılama",
+    "Wireless controller" to "Kablosuz denetleyici",
+    "Miscellaneous" to "Çeşitli",
+    "Application specific" to "Uygulamaya özel",
+    "Vendor specific" to "Üreticiye özel",
+    // --- gestures and actions ---
+    "Left single tap" to "Sol, tek dokunuş",
+    "Right single tap" to "Sağ, tek dokunuş",
+    "Left tap" to "Sol, tek dokunuş",
+    "Right tap" to "Sağ, tek dokunuş",
+    "Left double tap" to "Sol, çift dokunuş",
+    "Right double tap" to "Sağ, çift dokunuş",
+    "Left triple tap" to "Sol, üç dokunuş",
+    "Right triple tap" to "Sağ, üç dokunuş",
+    "Left quadruple tap" to "Sol, dört dokunuş",
+    "Right quadruple tap" to "Sağ, dört dokunuş",
+    "Left long press" to "Sol, uzun basış",
+    "Right long press" to "Sağ, uzun basış",
+    "Play / pause" to "Oynat / duraklat",
+    "Play" to "Oynat",
+    "Pause" to "Duraklat",
+    "Previous track" to "Önceki parça",
+    "Next track" to "Sonraki parça",
+    "Voice assistant" to "Sesli asistan",
+    "Answer call" to "Aramayı yanıtla",
+    "Reject call" to "Aramayı reddet",
+    "Hold call" to "Aramayı beklet",
+    "Redial" to "Son numarayı ara",
+    "Monitor toggle" to "Şeffaflığı aç / kapat",
+    "ANC mode cycle" to "ANC modunu değiştir",
+    "EQ cycle" to "EQ ayarını değiştir",
+    "EQ toggle" to "EQ'yu aç / kapat",
+    "Button (side #, key #)" to "Düğme (yön #, tuş #)",
+    "Mon" to "Pzt",
+    "Tue" to "Sal",
+    "Wed" to "Çar",
+    "Thu" to "Per",
+    "Fri" to "Cum",
+    "Sat" to "Cmt",
+    "Sun" to "Paz",
+    // --- AutoEQ notes ---
+    "AutoEq computes correction curves from published headphone measurements. HyperQCY samples the selected curve at the bands this headset reports and writes it to the headset's own equaliser, replacing the current one." to
+        "AutoEq, yayımlanmış kulaklık ölçümlerinden düzeltme eğrileri hesaplar. HyperQCY seçilen eğriyi bu kulaklığın bildirdiği bantlara uyarlar ve kulaklığın kendi ekolayzerine yazarak geçerli ayarı değiştirir.",
+    "Data: AutoEq by jaakkopasanen" to "Veri: jaakkopasanen, AutoEq",
+    "measurements by Regan Cipher, DHRME, Filk and Harpo" to
+        "ölçümler: Regan Cipher, DHRME, Filk ve Harpo",
+    "earbud" to "yarı açık",
+    "in-ear" to "kulak içi",
+    "over-ear" to "kulak üstü",
+    // --- connection errors ---
+    "This headset does not expose a QCY control service" to
+        "Bu kulaklık QCY kontrol hizmetini sunmuyor",
+    "The connection was lost during setup" to "Bağlantı kurulum sırasında koptu",
+    "Equaliser is not available on this headset" to "Bu kulaklıkta ekolayzer yok",
+    "This headset has no graphic equaliser" to "Bu kulaklıkta grafik ekolayzer yok",
+    "Touch controls are not available on this headset" to "Bu kulaklıkta dokunma kontrolleri yok",
+    "A001 commands are not available on this headset" to "Bu kulaklık A001 komutlarını desteklemiyor",
+    "alarm list is full (#)" to "Alarm listesi dolu (#)",
+    "already at the #-device limit" to "# cihaz sınırına ulaşıldı",
+    "a connect is already in flight" to "Zaten bir bağlantı kuruluyor",
+    "not connected" to "Bağlı değil",
+    "Bluetooth is not available" to "Bluetooth kullanılamıyor",
+    "Bluetooth LE scanning is unavailable" to "Bluetooth LE taraması kullanılamıyor",
+    "BLE scan failed with code #" to "BLE taraması # koduyla başarısız oldu",
+    "connection closed" to "Bağlantı kapandı",
+    "connection failed" to "Bağlantı kurulamadı",
+    "connect failed" to "Bağlantı kurulamadı",
+    "connectGatt rejected" to "Telefon bağlantı isteğini reddetti",
 )

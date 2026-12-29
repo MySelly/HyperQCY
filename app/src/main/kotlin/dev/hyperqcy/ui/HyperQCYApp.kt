@@ -4,17 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -22,50 +26,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import com.zeroui.kit.motion.LocalReducedMotion
+import com.zeroui.kit.navigation.PageTransition
+import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.MainViewModel
 import dev.hyperqcy.automation.automationSummary as automationHomeSummary
 import dev.hyperqcy.bluetooth.BleScanner
 import dev.hyperqcy.bluetooth.ConnectionState
 import dev.hyperqcy.bluetooth.Transport
-import dev.hyperqcy.protocol.AiAncState
-import dev.hyperqcy.protocol.Alarm
-import dev.hyperqcy.protocol.AncScene
-import dev.hyperqcy.protocol.AncSetting
-import dev.hyperqcy.protocol.BatteryStatus
-import dev.hyperqcy.protocol.ClassicEqualizer
-import dev.hyperqcy.protocol.Compactness
-import dev.hyperqcy.protocol.EqPreset
-import dev.hyperqcy.protocol.EqSettings
-import dev.hyperqcy.protocol.FirmwareVersion
-import dev.hyperqcy.protocol.GameConfig
+import dev.hyperqcy.designsystem.HqIcon
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.IconButton
+import dev.hyperqcy.designsystem.Text
+import dev.hyperqcy.designsystem.ambienceTint
 import dev.hyperqcy.protocol.HeadActionCatalog
-import dev.hyperqcy.protocol.HearHealth
 import dev.hyperqcy.protocol.LedEffect
 import dev.hyperqcy.protocol.NoiseMode
-import dev.hyperqcy.protocol.PairedPhone
-import dev.hyperqcy.protocol.TouchAction
-import dev.hyperqcy.protocol.TouchSettings
-import dev.hyperqcy.protocol.WearDetection
-import dev.hyperqcy.ui.pages.SettingsAboutPage
 import dev.hyperqcy.ui.pages.DemoModeScreen
-import dev.hyperqcy.ui.pages.SettingsAppearancePage
-import dev.hyperqcy.ui.pages.SettingsAiAncPage
+import dev.hyperqcy.ui.pages.HomeActions
+import dev.hyperqcy.ui.pages.HomeState
+import dev.hyperqcy.ui.pages.SettingsAboutPage
 import dev.hyperqcy.ui.pages.SettingsAdvancedPage
+import dev.hyperqcy.ui.pages.SettingsAiAncPage
 import dev.hyperqcy.ui.pages.SettingsAlarmsPage
+import dev.hyperqcy.ui.pages.SettingsAppearancePage
 import dev.hyperqcy.ui.pages.SettingsAutoEqPage
 import dev.hyperqcy.ui.pages.SettingsAutomationPage
 import dev.hyperqcy.ui.pages.SettingsDeviceInfoPage
@@ -81,21 +73,16 @@ import dev.hyperqcy.ui.pages.SettingsPowerPage
 import dev.hyperqcy.ui.pages.SettingsQualityPage
 import dev.hyperqcy.ui.pages.SettingsSleepPage
 import dev.hyperqcy.ui.pages.SettingsSoundPage
-import dev.hyperqcy.ui.pages.SettingsTouchPage
 import dev.hyperqcy.ui.pages.SettingsTouchCheckPage
+import dev.hyperqcy.ui.pages.SettingsTouchPage
 import dev.hyperqcy.ui.pages.SettingsUsbProbePage
 import dev.hyperqcy.ui.pages.SettingsWearPage
+import dev.hyperqcy.ui.pages.ambienceOf
 import dev.hyperqcy.ui.pages.deviceHomeContent
-import com.zeroui.kit.motion.LocalReducedMotion
-import com.zeroui.kit.navigation.PageTransition
-import com.zeroui.kit.theme.ZeroTheme
-import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.IconButton
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import dev.hyperqcy.ui.pages.label
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * MIUI/HyperOS Settings host.
@@ -295,9 +282,10 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
         val pageIsRoot = destination == SettingsDestination.DEVICE
         val listState = pageListStates.getOrPut(destination) { LazyListState() }
         SettingsPageScaffold(
-            title = destination.title,
+            title = if (pageIsRoot) deviceName else destination.title,
             onBack = if (pageIsRoot) viewModel::disconnect else ({ nav = nav.pop() }),
-            subtitle = if (destination == SettingsDestination.DEVICE) deviceName else "",
+            subtitle = if (pageIsRoot) "Connected" else "",
+            wash = destination.wash(noiseMode),
             actions = {
                 // Kept out of the subtitle slot: the bar changes height when a subtitle
                 // appears and vanishes, which pushed the page content around.
@@ -315,61 +303,69 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 }
                 if (pageIsRoot) {
                     IconButton(onClick = viewModel::refresh, enabled = !busy) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
-                            contentDescription = "Refresh",
-                        )
+                        HqIcon(HqIcons.Refresh, tint = ZeroTheme.colors.content, contentDescription = "Refresh")
                     }
                 }
             },
             listState = listState,
         ) {
-            if (error != null) {
-                val errorMessage = error
-                item(key = "error") {
-                    ArrowPreference(
-                        title = errorMessage.orEmpty(),
-                        summary = "Tap to dismiss",
-                        onClick = viewModel::clearError,
-                    )
-                }
-            }
+            val message = error
+            if (message != null) ErrorNotice(message, onDismiss = viewModel::clearError)
 
             when (destination) {
                 SettingsDestination.DEVICE -> deviceHomeContent(
-                    deviceName = deviceName,
-                    address = connected.address,
-                    battery = battery,
-                    firmware = firmwareVersion,
-                    transportLabel = transportLabel(transport),
-                    noiseSummary = noiseSummary(noiseMode, ancSetting, deviceName)
-                        ?: if (isJieLi) "Tap to configure noise cancellation" else null,
-                    soundSummary = soundSummary(equalizer, equalizerLeft, equalizerRight)
-                        ?: classicEqSummary(classicEq)
-                        ?: if (isJieLi) "Graphic equaliser · 10 bands" else null,
-                    touchSummary = touchSummary(touchSettings)
-                        ?: if (useButtonIds || isJieLi) "Not reported — tap to re-read" else null,
-                    headActionsSummary = headActionsSummary(headActionEnabled, headActions),
-                    wearSummary = wearSummary(wearDetection),
-                    inEarSummary = inEarSummary(inEarDetection, inEarSensitivity),
-                    gameSummary = gameSummary(gameMode, gameConfig),
-                    sleepSummary = sleepSummary(sleepMode),
-                    qualitySummary = qualitySummary(ldac, multipoint, windDetection),
-                    pairedPhonesSummary = pairedPhonesSummary(pairedPhones),
-                    powerSummary = powerSummary(autoPowerOff?.minutes),
-                    ledSummary = ledSummary(ledSwitch, ledEffect?.effectIndex),
-                    alarmsSummary = alarmsSummary(alarms),
-                    advancedSummary = advancedSummary(
+                    state = HomeState(
+                        deviceName = deviceName,
+                        address = connected.address,
+                        battery = battery,
+                        firmware = firmwareVersion?.label,
+                        transportLabel = transportLabel(transport),
+                        noiseMode = noiseMode,
+                        anc = ancSetting,
+                        equalizer = equalizer,
+                        equalizerLeft = equalizerLeft,
+                        equalizerRight = equalizerRight,
+                        classicEq = classicEq,
+                        touch = touchSettings,
+                        headActionsEnabled = headActionEnabled,
+                        headActions = headActions,
+                        wear = wearDetection,
+                        inEarEnabled = inEarDetection,
+                        inEarSensitivity = inEarSensitivity,
+                        gameMode = gameMode,
+                        gameConfig = gameConfig,
+                        sleepMode = sleepMode,
+                        ldac = ldac,
+                        multipoint = multipoint,
+                        windDetection = windDetection,
+                        spaceAudio = spaceAudio,
+                        pairedPhones = pairedPhones,
+                        autoPowerOffMinutes = autoPowerOff?.minutes,
+                        ledSwitch = ledSwitch,
+                        ledEffectIndex = ledEffect?.effectIndex,
+                        alarms = alarms,
                         envAdaptation = envAdaptation,
                         hearHealth = hearHealth,
                         playMode = playMode,
                         aiAnc = aiAnc,
                         compactness = compactness,
+                        automationSummary = automationHomeSummary(automationConfig),
+                        assumesNoiseAndSound = isJieLi,
+                        assumesTouch = useButtonIds || isJieLi,
                     ),
-                    automationSummary = automationHomeSummary(automationConfig),
-                    onOpen = { nav = nav.push(it) },
-                    onDisconnect = viewModel::disconnect,
-                    onForget = viewModel::forgetDevice,
+                    actions = HomeActions(
+                        onOpen = { nav = nav.push(it) },
+                        onNoiseMode = viewModel::setNoiseMode,
+                        onGameMode = viewModel::setGameMode,
+                        onGameConfig = viewModel::setGameConfig,
+                        onSleepMode = viewModel::setSleepMode,
+                        onLdac = viewModel::setLdac,
+                        onMultipoint = viewModel::setMultipoint,
+                        onWind = viewModel::setWindDetection,
+                        onSpaceAudio = viewModel::setSpaceAudio,
+                        onDisconnect = viewModel::disconnect,
+                        onForget = viewModel::forgetDevice,
+                    ),
                 )
 
                 SettingsDestination.NOISE -> SettingsNoisePage(
@@ -705,170 +701,9 @@ private fun transportLabel(transport: Transport?): String? = when (transport) {
     null -> null
 }
 
-private fun noiseSummary(mode: NoiseMode?, anc: AncSetting?, deviceName: String?): String? {
-    if (mode == null) return null
-    val label = when (mode) {
-        NoiseMode.OFF -> "Off"
-        NoiseMode.ANC -> "Noise cancellation"
-        NoiseMode.TRANSPARENCY -> "Transparency"
-    }
-    val scene = if (mode == NoiseMode.ANC && anc != null) {
-        AncScene.fromSubScene(deviceName, anc.subScene)?.name
-            ?.lowercase()
-            ?.replaceFirstChar { it.titlecase() }
-    } else {
-        null
-    }
-    val level = if (mode == NoiseMode.ANC && anc != null) "Level ${anc.level}" else null
-    return listOfNotNull(label, scene, level).joinToString(" · ")
-}
-
-private fun soundSummary(eq: EqSettings?, eqLeft: EqSettings?, eqRight: EqSettings?): String? {
-    val active = eq ?: eqLeft ?: eqRight ?: return null
-    val preset = EqPreset.fromIndex(active.index).name
-    val bands = if (active.bands.isEmpty()) null else "${active.bands.size} bands"
-    val ear = if (eqLeft != null && eqRight != null) "Per-ear" else null
-    return listOfNotNull(preset, bands, ear).joinToString(" · ").ifBlank { null }
-}
-
-/** Summary for the SDK graphic equaliser used by models without a parametric EQ. */
-private fun classicEqSummary(eq: ClassicEqualizer?): String? {
-    if (eq == null) return null
-    val curve = ClassicEqualizer.presetLabel(eq.mode)
-    return "$curve · ${ClassicEqualizer.BAND_COUNT} bands"
-}
-
-private fun touchSummary(settings: TouchSettings?): String? {
-    val map = settings?.actions ?: return null
-    if (map.isEmpty()) return null
-    val configured = map.values.count { wire ->
-        TouchAction.fromWire(wire)?.let { it != TouchAction.NONE } == true
-    }
-    return if (configured == 0) "No gestures mapped" else "$configured gestures mapped"
-}
-
-private fun wearSummary(wear: WearDetection?): String? {
-    if (wear == null) return null
-    return if (wear.enabled) "Auto play / pause on" else "Auto play / pause off"
-}
-
-private fun inEarSummary(enabled: Boolean?, sensitivity: Int?): String? {
-    if (enabled == null && sensitivity == null) return null
-    val state = when (enabled) {
-        true -> "On"
-        false -> "Off"
-        null -> null
-    }
-    return listOfNotNull(state, sensitivity?.let { "Sensitivity $it" })
-        .joinToString(" · ").ifBlank { null }
-}
-
-private fun gameSummary(gameMode: Boolean?, gameConfig: GameConfig?): String? {
-    if (gameConfig != null) {
-        return if (gameConfig.enabled) {
-            if (gameConfig.tipEnabled) "Low-latency on · Game EQ" else "Low-latency on"
-        } else {
-            "Low-latency off"
-        }
-    }
-    return when (gameMode) {
-        true -> "Low-latency on"
-        false -> "Low-latency off"
-        null -> null
-    }
-}
-
-private fun sleepSummary(sleepMode: Boolean?): String? = when (sleepMode) {
-    true -> "On"
-    false -> "Off"
-    null -> null
-}
-
-private fun qualitySummary(ldac: Boolean?, multipoint: Boolean?, wind: Boolean?): String? {
-    if (ldac == null && multipoint == null && wind == null) return null
-    return listOfNotNull(
-        if (ldac != null) (if (ldac) "LDAC on" else "LDAC off") else null,
-        if (multipoint != null) (if (multipoint) "Multipoint" else "Single device") else null,
-        if (wind == true) "Wind reduction" else null,
-    ).joinToString(" · ").ifBlank { null }
-}
-
-private fun powerSummary(autoOffMinutes: Int?): String? {
-    if (autoOffMinutes == null) return null
-    return when {
-        autoOffMinutes >= 0xFFFF || autoOffMinutes <= 0 -> "Auto power off never"
-        autoOffMinutes < 60 -> "Power off after ${autoOffMinutes}m"
-        else -> "Power off after ${autoOffMinutes / 60}h"
-    }
-}
-
-private fun ledSummary(ledSwitch: Boolean?, effectIndex: Int?): String? {
-    if (ledSwitch == null && effectIndex == null) return null
-    return listOfNotNull(
-        if (ledSwitch != null) (if (ledSwitch) "LED on" else "LED off") else null,
-        effectIndex?.let { "Effect ${it + 1}" },
-    ).joinToString(" · ").ifBlank { null }
-}
-
-/** Null until the headset answers cmd 63; empty list is a reported "no alarms". */
-private fun alarmsSummary(alarms: List<Alarm>?): String? {
-    if (alarms == null) return null
-    return when (alarms.size) {
-        0 -> "No alarms"
-        1 -> "1 alarm"
-        else -> "${alarms.size} alarms"
-    }
-}
-
-/** Null until the headset answers cmd 77; empty list is a reported "no phones". */
-private fun pairedPhonesSummary(phones: List<PairedPhone>?): String? {
-    if (phones == null) return null
-    if (phones.isEmpty()) return "No paired phones"
-    val linked = phones.count { it.isConnected }
-    val history = phones.size - linked
-    return listOfNotNull(
-        when (linked) {
-            0 -> null
-            1 -> "1 connected"
-            else -> "$linked connected"
-        },
-        when (history) {
-            0 -> null
-            1 -> "1 in history"
-            else -> "$history in history"
-        },
-    ).joinToString(" · ").ifBlank { "No paired phones" }
-}
-
-/** Null until the headset answers cmd 80 or 81; a reported off switch is still reported. */
-private fun headActionsSummary(enabled: Boolean?, actions: TouchSettings?): String? {
-    if (enabled == null && actions == null) return null
-    if (enabled == false) return "Off"
-    val count = actions?.actions?.size ?: 0
-    return when {
-        count == 0 -> "On"
-        count == 1 -> "1 gesture"
-        else -> "$count gestures"
-    }
-}
-
-private fun advancedSummary(
-    envAdaptation: Int?,
-    hearHealth: HearHealth?,
-    playMode: Int?,
-    aiAnc: AiAncState?,
-    compactness: Compactness?,
-): String? {
-    if (envAdaptation == null && hearHealth == null &&
-        playMode == null && aiAnc == null && compactness == null
-    ) {
-        return null
-    }
-    return listOfNotNull(
-        if (envAdaptation != null && envAdaptation != 0) "Env adaptation" else null,
-        if (aiAnc != null) "AI ANC" else null,
-        if (compactness != null) "Eartip fit" else null,
-        if (playMode != null) "Play mode" else null,
-        if (hearHealth != null) "Hearing health" else null,
-    ).joinToString(" · ").ifBlank { "Reported" }
+/** The pages about noise control stand in the colour of the current mode; the others are plain. */
+@Composable
+internal fun SettingsDestination.wash(mode: NoiseMode?): Color = when (this) {
+    SettingsDestination.DEVICE, SettingsDestination.NOISE -> ambienceTint(ambienceOf(mode))
+    else -> Color.Unspecified
 }

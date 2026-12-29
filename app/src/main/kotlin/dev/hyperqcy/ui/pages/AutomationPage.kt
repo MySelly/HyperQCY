@@ -5,12 +5,14 @@ import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.automation.SleepTimerOption
 import dev.hyperqcy.automation.TIME_CHOICES
 import dev.hyperqcy.automation.formatMinuteOfDay
-import dev.hyperqcy.protocol.NoiseMode
-import dev.hyperqcy.ui.SettingsGroup
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.designsystem.SliderPreference
 import dev.hyperqcy.designsystem.SwitchPreference
+import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.ui.SettingsGroup
 
 /**
  * Phone features: automation the app enforces itself.
@@ -35,6 +37,7 @@ fun LazyListScope.SettingsAutomationPage(
         SettingsGroup(key = "automation-notifications", title = "Permissions") {
             ArrowPreference(
                 title = "Allow notifications",
+                icon = HqIcons.Warning,
                 summary = "Alerts stay hidden until HyperQCY may post notifications",
                 onClick = onOpenNotificationSettings,
             )
@@ -47,11 +50,7 @@ fun LazyListScope.SettingsAutomationPage(
             items = options.map { it.label },
             selectedIndex = options.indexOf(SleepTimerOption.forMinutes(config.sleepTimerMinutes)),
             title = "Disconnect when idle",
-            summary = if (config.sleepTimerMinutes > 0) {
-                "After ${config.sleepTimerMinutes} min without audio"
-            } else {
-                "Off"
-            },
+            icon = HqIcons.Moon,
             onSelectedIndexChange = { index ->
                 options.getOrNull(index)?.let {
                     if (it.minutes > 0 && !notificationsAllowed) onRequestNotifications()
@@ -59,18 +58,16 @@ fun LazyListScope.SettingsAutomationPage(
                 }
             },
         )
-        ArrowPreference(
-            title = "How it works",
-            summary = "HyperQCY closes the connection after this long with no audio playing; " +
+        Note(
+            "HyperQCY closes the connection after this long with no audio playing; " +
                 "the headset then powers itself down. This needs no firmware support.",
-            onClick = null,
-            enabled = false,
         )
     }
 
     SettingsGroup(key = "automation-schedule", title = "Noise schedule") {
         SwitchPreference(
             title = "Use a schedule",
+            icon = HqIcons.NoiseCancel,
             summary = "Switch noise control at the window edges",
             checked = config.scheduleEnabled,
             onCheckedChange = { onConfig(config.copy(scheduleEnabled = it)) },
@@ -81,7 +78,6 @@ fun LazyListScope.SettingsAutomationPage(
                 items = times.map { formatMinuteOfDay(it) },
                 selectedIndex = times.indexOf(nearestTime(config.scheduleStartMinute)),
                 title = "Starts",
-                summary = formatMinuteOfDay(config.scheduleStartMinute),
                 onSelectedIndexChange = { index ->
                     times.getOrNull(index)?.let {
                         onConfig(config.copy(scheduleStartMinute = it))
@@ -92,7 +88,6 @@ fun LazyListScope.SettingsAutomationPage(
                 items = times.map { formatMinuteOfDay(it) },
                 selectedIndex = times.indexOf(nearestTime(config.scheduleEndMinute)),
                 title = "Ends",
-                summary = formatMinuteOfDay(config.scheduleEndMinute),
                 onSelectedIndexChange = { index ->
                     times.getOrNull(index)?.let {
                         onConfig(config.copy(scheduleEndMinute = it))
@@ -103,7 +98,6 @@ fun LazyListScope.SettingsAutomationPage(
                 items = MODE_LABELS,
                 selectedIndex = MODE_CHOICES.indexOf(config.scheduleInsideMode),
                 title = "During the window",
-                summary = MODE_LABELS[MODE_CHOICES.indexOf(config.scheduleInsideMode)],
                 onSelectedIndexChange = { index ->
                     MODE_CHOICES.getOrNull(index)?.let {
                         onConfig(config.copy(scheduleInsideMode = it))
@@ -114,7 +108,6 @@ fun LazyListScope.SettingsAutomationPage(
                 items = MODE_LABELS,
                 selectedIndex = MODE_CHOICES.indexOf(config.scheduleOutsideMode),
                 title = "Outside the window",
-                summary = MODE_LABELS[MODE_CHOICES.indexOf(config.scheduleOutsideMode)],
                 onSelectedIndexChange = { index ->
                     MODE_CHOICES.getOrNull(index)?.let {
                         onConfig(config.copy(scheduleOutsideMode = it))
@@ -127,6 +120,7 @@ fun LazyListScope.SettingsAutomationPage(
     SettingsGroup(key = "automation-battery", title = "Battery") {
         SwitchPreference(
             title = "Low battery alert",
+            icon = HqIcons.Bolt,
             summary = "One notification when the headset gets low",
             checked = config.lowBatteryAlerts,
             onCheckedChange = {
@@ -148,6 +142,7 @@ fun LazyListScope.SettingsAutomationPage(
     SettingsGroup(key = "automation-profile", title = "Profile for $deviceName") {
         SwitchPreference(
             title = "Reapply on connect",
+            icon = HqIcons.Refresh,
             summary = config.profileSummary?.let { "Restores $it" }
                 ?: "Save your current settings first",
             checked = config.applyProfileOnConnect,
@@ -155,6 +150,7 @@ fun LazyListScope.SettingsAutomationPage(
         )
         ArrowPreference(
             title = "Save current settings",
+            icon = HqIcons.Check,
             summary = config.profileSummary
                 ?.let { "Saved: $it" }
                 ?: "Captures noise mode, strength and equaliser preset",
@@ -163,6 +159,7 @@ fun LazyListScope.SettingsAutomationPage(
         if (config.hasProfile) {
             ArrowPreference(
                 title = "Clear profile",
+                icon = HqIcons.Trash,
                 summary = "Forgets the saved settings",
                 onClick = onClearProfile,
             )

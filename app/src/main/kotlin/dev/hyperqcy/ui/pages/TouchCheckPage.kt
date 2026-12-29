@@ -11,14 +11,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.zeroui.kit.theme.ZeroTheme
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
+import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqCardInset
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.protocol.TouchTest
 import dev.hyperqcy.ui.SettingsGroup
 import kotlinx.coroutines.delay
-import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Touch check (APK `TouchCheckActivity`) — turns test mode on while the screen is
@@ -48,10 +52,9 @@ fun LazyListScope.SettingsTouchCheckPage(
             val hit = id == detected
             ArrowPreference(
                 title = TouchTest.gestureLabel(id) ?: "Gesture $id",
-                summary = if (hit) "Detected" else null,
-                titleColor = if (hit) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                onClick = null,
-                enabled = false,
+                value = if (hit) "Detected" else null,
+                icon = if (hit) HqIcons.Check else HqIcons.Touch,
+                titleColor = if (hit) ZeroTheme.colors.accent else Color.Unspecified,
             )
         }
     }
@@ -81,14 +84,9 @@ private fun TouchCheckStatus(event: Int?, pulse: Int, onTestMode: (Boolean) -> U
         // Any report — even the same gesture twice — restarts the idle timer.
     }
 
-    Text(
-        text = "Tap each gesture on the earbuds while this screen is open. " +
+    Note(
+        "Tap each gesture on the earbuds while this screen is open. " +
             "The matching row lights up when the touch is received.",
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 
     ArrowPreference(
@@ -101,31 +99,25 @@ private fun TouchCheckStatus(event: Int?, pulse: Int, onTestMode: (Boolean) -> U
         } else {
             "Waiting for a touch…"
         },
-        onClick = null,
-        enabled = false,
     )
 
     if (idle) {
-        Text(
-            text = "No touches have been received for a while. " +
+        Note(
+            "No touches have been received for a while. " +
                 "Still testing? Press Keep testing to continue.",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            icon = HqIcons.Warning,
         )
-        Button(
+        ActionButton(
+            text = "Keep testing",
+            style = ActionStyle.Primary,
             onClick = {
                 idle = false
                 onTestMode(true)
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(text = "Keep testing", style = MiuixTheme.textStyles.button)
-        }
+                .padding(horizontal = HqCardInset, vertical = 8.dp),
+        )
     }
 }
 

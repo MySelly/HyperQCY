@@ -2,7 +2,6 @@ package dev.hyperqcy.ui.pages
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -13,16 +12,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.hyperqcy.protocol.Alarm
-import dev.hyperqcy.ui.SettingsGroup
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
+import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.OverlayDialog
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.designsystem.Switch
 import dev.hyperqcy.designsystem.SwitchPreference
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import dev.hyperqcy.protocol.Alarm
+import dev.hyperqcy.ui.PageItem
+import dev.hyperqcy.ui.SettingsGroup
 
 /**
  * Earphone alarms (cmd 63, APK panel type 109).
@@ -39,7 +39,7 @@ fun LazyListScope.SettingsAlarmsPage(
     onDelete: (Int) -> Unit,
 ) {
     if (alarms == null) {
-        SettingsGroup(key = "alarms") {
+        PageItem(key = "alarms") {
             NotReportedRow()
         }
         return
@@ -49,9 +49,8 @@ fun LazyListScope.SettingsAlarmsPage(
         if (alarms.isEmpty()) {
             ArrowPreference(
                 title = "No alarms",
+                icon = HqIcons.Alarm,
                 summary = "The headset can store up to ${Alarm.MAX_COUNT}",
-                onClick = null,
-                enabled = false,
             )
         }
         for (alarm in alarms.sortedBy { it.id }) {
@@ -80,10 +79,8 @@ private fun AlarmRow(
 
     ArrowPreference(
         title = alarm.timeLabel(),
-        summary = listOfNotNull(
-            alarm.cycleLabel(),
-            if (alarm.enabled) "On" else "Off",
-        ).joinToString(" · "),
+        summary = repeatLabel(alarm),
+        icon = HqIcons.Alarm,
         onClick = { showEditor = true },
         endActions = {
             Switch(
@@ -118,28 +115,15 @@ private fun AlarmRow(
             summary = "This alarm is removed from the headset.",
             onDismissRequest = { showDelete = false },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        showDelete = false
-                        onDelete()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Delete", style = MiuixTheme.textStyles.button)
-                }
-                Button(
-                    onClick = { showDelete = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-                }
-            }
+            DialogActions(
+                confirmLabel = "Delete",
+                onConfirm = {
+                    showDelete = false
+                    onDelete()
+                },
+                onDismiss = { showDelete = false },
+                danger = true,
+            )
         }
     }
 }
@@ -150,6 +134,7 @@ private fun AddAlarmRow(onAdd: (hour: Int, minute: Int, cycle: Int) -> Unit) {
 
     ArrowPreference(
         title = "Add alarm",
+        icon = HqIcons.Plus,
         summary = "Up to ${Alarm.MAX_COUNT} alarms on the headset",
         onClick = { showEditor = true },
     )
@@ -238,7 +223,6 @@ private fun AlarmEditorDialog(
                 items = repeatItems,
                 selectedIndex = repeatIndex,
                 title = "Repeat",
-                summary = Alarm.cycleLabel(cycle),
                 onSelectedIndexChange = { index ->
                     when (index) {
                         0 -> {
@@ -269,28 +253,27 @@ private fun AlarmEditorDialog(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onCommit(hour, minute, cycle and 0x7F) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(text = "OK", style = MiuixTheme.textStyles.button)
-                }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-                }
-            }
+            DialogActions(
+                confirmLabel = "OK",
+                onConfirm = { onCommit(hour, minute, cycle and 0x7F) },
+                onDismiss = onDismiss,
+            )
             if (onDelete != null) {
-                Button(
+                ActionButton(
+                    text = "Delete alarm",
+                    icon = HqIcons.Trash,
+                    style = ActionStyle.Danger,
                     onClick = onDelete,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Delete alarm", style = MiuixTheme.textStyles.button)
-                }
+                )
             }
         }
     }
+}
+
+/** Chosen days are joined as separate parts, so each day name is translated by itself. */
+private fun repeatLabel(alarm: Alarm): String {
+    val label = alarm.cycleLabel()
+    val days = label.split(' ')
+    return if (days.all { it.length == 3 }) days.joinToString(" · ") else label
 }

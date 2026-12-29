@@ -7,12 +7,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.widget.Toast
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,9 +34,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.zeroui.kit.theme.ZeroTheme
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
 import dev.hyperqcy.designsystem.Card
+import dev.hyperqcy.designsystem.HqCardInset
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.SmallTitle
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.diagnostics.buildUsbProbeReport
@@ -127,40 +131,32 @@ private fun UsbProbeContent() {
 
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
         SmallTitle(text = "USB connectivity")
-        Card(insideMargin = PaddingValues(0.dp)) {
+        Card(insideMargin = PaddingValues(vertical = 6.dp)) {
             ArrowPreference(
                 title = "Plug the headset in with a USB-C cable",
+                icon = HqIcons.Usb,
                 summary = "This screen only reads USB descriptors; it never sends data. " +
                     "Interfaces such as USB Audio or HID belong to wired audio, not to the " +
                     "Bluetooth control protocol.",
-                onClick = null,
-                enabled = false,
             )
-            if (statusMessage != null) {
-                Text(
-                    text = statusMessage.orEmpty(),
-                    style = ZeroTheme.typography.caption,
-                    color = ZeroTheme.colors.contentMuted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+            statusMessage?.let { Note(it) }
         }
     }
 
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
         SmallTitle(text = "Probe report")
-        Card(insideMargin = PaddingValues(0.dp)) {
+        Card(insideMargin = PaddingValues(vertical = 6.dp)) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 ArrowPreference(
                     title = "USB probe report",
                     summary = "Lists every attached USB device with its configurations, " +
                         "interfaces and endpoints — saved to Download/HyperQCY",
-                    onClick = null,
-                    enabled = false,
                 )
-                Button(
+                ActionButton(
+                    text = if (generating) "Generating…" else "Generate report",
+                    style = ActionStyle.Primary,
                     onClick = {
-                        if (generating) return@Button
+                        if (generating) return@ActionButton
                         generating = true
                         Toast.makeText(
                             context,
@@ -191,19 +187,18 @@ private fun UsbProbeContent() {
                     enabled = !generating,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(text = if (generating) "Generating…" else "Generate report")
-                }
+                        .padding(horizontal = HqCardInset, vertical = 8.dp),
+                )
                 val text = reportText
                 if (text != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = HqCardInset, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
+                        ActionButton(
+                            text = "Copy",
                             onClick = {
                                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                                 clipboard?.setPrimaryClip(
@@ -212,10 +207,10 @@ private fun UsbProbeContent() {
                                 Toast.makeText(context, "Report copied", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f),
-                        ) {
-                            Text(text = "Copy")
-                        }
-                        Button(
+                        )
+                        ActionButton(
+                            text = "Share",
+                            icon = HqIcons.Share,
                             onClick = {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
@@ -229,16 +224,12 @@ private fun UsbProbeContent() {
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) {
-                            Text(text = "Share")
-                        }
+                        )
                     }
                     if (reportPath != null) {
                         ArrowPreference(
                             title = "Saved to",
                             summary = reportPath.orEmpty(),
-                            onClick = null,
-                            enabled = false,
                         )
                     }
                 }
@@ -249,12 +240,10 @@ private fun UsbProbeContent() {
     if (devices.isEmpty()) {
         Column(modifier = Modifier.padding(bottom = 12.dp)) {
             SmallTitle(text = "USB devices")
-            Card(insideMargin = PaddingValues(0.dp)) {
+            Card(insideMargin = PaddingValues(vertical = 6.dp)) {
                 ArrowPreference(
                     title = "No USB devices detected",
                     summary = "Connect the headset or another USB device, then it appears here",
-                    onClick = null,
-                    enabled = false,
                 )
             }
         }
@@ -264,7 +253,7 @@ private fun UsbProbeContent() {
     for (device in devices) {
         Column(modifier = Modifier.padding(bottom = 12.dp)) {
             SmallTitle(text = "USB devices")
-            Card(insideMargin = PaddingValues(0.dp)) {
+            Card(insideMargin = PaddingValues(vertical = 6.dp)) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     DescriptorRow(
                         label = "Device",
@@ -287,7 +276,8 @@ private fun UsbProbeContent() {
                         runCatching { device.interfaceCount }.getOrDefault(0).toString(),
                     )
                     if (device.deviceName !in granted) {
-                        Button(
+                        ActionButton(
+                            text = "Request USB access",
                             onClick = {
                                 val intent = pendingIntent
                                 if (usbManager == null || intent == null) {
@@ -303,10 +293,8 @@ private fun UsbProbeContent() {
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            Text(text = "Request USB access")
-                        }
+                                .padding(horizontal = HqCardInset, vertical = 8.dp),
+                        )
                     }
                     val interfaceCount = runCatching { device.interfaceCount }
                         .getOrDefault(0)
@@ -331,7 +319,7 @@ private fun DescriptorRow(label: String, value: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp),
+            .padding(horizontal = HqCardInset, vertical = 5.dp),
     ) {
         Text(
             text = label,
@@ -354,7 +342,7 @@ private fun InterfaceSection(usbInterface: UsbInterface) {
             "${hex2(usbInterface.interfaceProtocol)})",
         style = ZeroTheme.typography.body,
         color = ZeroTheme.colors.content,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+        modifier = Modifier.padding(start = HqCardInset, end = HqCardInset, top = 10.dp, bottom = 2.dp),
     )
     val endpointCount = runCatching { usbInterface.endpointCount }
         .getOrDefault(0)
@@ -364,7 +352,7 @@ private fun InterfaceSection(usbInterface: UsbInterface) {
             text = "No endpoints",
             style = ZeroTheme.typography.caption,
             color = ZeroTheme.colors.contentMuted,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = HqCardInset),
         )
     }
     repeat(endpointCount) { endpointIndex ->
@@ -375,7 +363,7 @@ private fun InterfaceSection(usbInterface: UsbInterface) {
             color = ZeroTheme.colors.contentMuted,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp),
+                .padding(horizontal = HqCardInset, vertical = 2.dp),
         )
     }
     Spacer(modifier = Modifier.height(2.dp))

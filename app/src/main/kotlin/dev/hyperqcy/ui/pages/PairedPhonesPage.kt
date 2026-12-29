@@ -12,14 +12,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
+import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.OverlayDialog
 import dev.hyperqcy.protocol.PairedPhone
 import dev.hyperqcy.protocol.PhoneActionStatus
+import dev.hyperqcy.ui.PageItem
 import dev.hyperqcy.ui.SettingsGroup
-import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
-import dev.hyperqcy.designsystem.OverlayDialog
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Paired-phone / multipoint device management (cmd 77, APK panel type 113
@@ -40,7 +41,7 @@ fun LazyListScope.SettingsPairedPhonesPage(
     onDismissStatus: () -> Unit,
 ) {
     if (phones == null) {
-        SettingsGroup(key = "paired") {
+        PageItem(key = "paired") {
             NotReportedRow()
         }
         return
@@ -66,8 +67,6 @@ fun LazyListScope.SettingsPairedPhonesPage(
             ArrowPreference(
                 title = "No connected phones",
                 summary = "Up to ${PairedPhone.MAX_CONNECTED} phones can stay linked",
-                onClick = null,
-                enabled = false,
             )
         }
         for (phone in linked.sortedBy { it.displayName() }) {
@@ -89,8 +88,6 @@ fun LazyListScope.SettingsPairedPhonesPage(
             ArrowPreference(
                 title = "No other phones",
                 summary = "Phones the headset remembers but is not linked to",
-                onClick = null,
-                enabled = false,
             )
         }
         for (phone in history.sortedBy { it.displayName() }) {
@@ -119,6 +116,7 @@ private fun PhoneRow(
     ArrowPreference(
         title = phone.displayName(),
         summary = summary,
+        icon = HqIcons.Phone,
         onClick = { showConfirm = true },
     )
 
@@ -132,29 +130,15 @@ private fun PhoneRow(
             },
             onDismissRequest = { showConfirm = false },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        showConfirm = false
-                        onAction()
-                    },
-                    enabled = actionEnabled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = actionLabel, style = MiuixTheme.textStyles.button)
-                }
-                Button(
-                    onClick = { showConfirm = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-                }
-            }
+            DialogActions(
+                confirmLabel = actionLabel,
+                onConfirm = {
+                    showConfirm = false
+                    onAction()
+                },
+                onDismiss = { showConfirm = false },
+                confirmEnabled = actionEnabled,
+            )
         }
     }
 }
@@ -175,13 +159,13 @@ private fun HistoryRow(
         phone.isConnecting -> "Connecting"
         atLimit -> "Disconnect a phone to connect another"
         connecting -> "Another connect is in progress"
-        phone.isAvailable -> phone.mac
         else -> phone.mac
     }
 
     ArrowPreference(
         title = phone.displayName(),
         summary = summary,
+        icon = HqIcons.Phone,
         onClick = { showActions = true },
     )
 
@@ -193,36 +177,35 @@ private fun HistoryRow(
             onDismissRequest = { showActions = false },
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
+                ActionButton(
+                    text = "Connect",
+                    icon = HqIcons.Link,
+                    style = ActionStyle.Primary,
+                    enabled = connectEnabled,
                     onClick = {
                         showActions = false
                         onConnect()
                     },
-                    enabled = connectEnabled,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Connect", style = MiuixTheme.textStyles.button)
-                }
-                Button(
+                )
+                ActionButton(
+                    text = "Delete",
+                    icon = HqIcons.Trash,
+                    style = ActionStyle.Danger,
                     onClick = {
                         showActions = false
                         showDelete = true
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Delete", style = MiuixTheme.textStyles.button)
-                }
-                Button(
+                )
+                ActionButton(
+                    text = "Cancel",
                     onClick = { showActions = false },
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-                }
+                )
             }
         }
     }
@@ -234,28 +217,15 @@ private fun HistoryRow(
             summary = "The headset forgets this phone.",
             onDismissRequest = { showDelete = false },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        showDelete = false
-                        onDelete()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Delete", style = MiuixTheme.textStyles.button)
-                }
-                Button(
-                    onClick = { showDelete = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = "Cancel", style = MiuixTheme.textStyles.button)
-                }
-            }
+            DialogActions(
+                confirmLabel = "Delete",
+                onConfirm = {
+                    showDelete = false
+                    onDelete()
+                },
+                onDismiss = { showDelete = false },
+                danger = true,
+            )
         }
     }
 }
@@ -268,6 +238,7 @@ private fun PhoneActionStatusRow(
     ArrowPreference(
         title = message,
         summary = "Tap to dismiss",
+        icon = HqIcons.Warning,
         onClick = onDismiss,
     )
 }

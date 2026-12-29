@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
+import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqCardInset
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
+import dev.hyperqcy.designsystem.OverlayDropdownPreference
+import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.diagnostics.ProbeDiff
 import dev.hyperqcy.diagnostics.ProbeDiffRow
 import dev.hyperqcy.diagnostics.ProbeEntry
@@ -27,14 +33,6 @@ import dev.hyperqcy.diagnostics.ProbeRun
 import dev.hyperqcy.diagnostics.SavedProbeReport
 import dev.hyperqcy.diagnostics.buildProbeDiffText
 import dev.hyperqcy.ui.SettingsGroup
-import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
-import dev.hyperqcy.designsystem.Card
-import dev.hyperqcy.designsystem.OverlayDropdownPreference
-import dev.hyperqcy.designsystem.SmallTitle
-import dev.hyperqcy.designsystem.SwitchPreference
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Firmware probe: ask the connected headset about every known command id and dump what it
@@ -57,15 +55,12 @@ fun LazyListScope.SettingsFirmwareProbePage(
     SettingsGroup(key = "probe-run", title = "Read-only probe") {
         ArrowPreference(
             title = if (run.running) "Probing…" else "Not running",
+            icon = HqIcons.Chip,
+            value = if (run.running) "${run.processed} / ${run.total}" else null,
             summary = when {
-                run.running -> "${run.processed} / ${run.total} · ${run.answered} with data · " +
-                    "${run.acknowledged} ack only"
-                run.hasReport -> "${run.answered} with data, ${run.acknowledged} ack only of " +
-                    "${run.total} · tap Start probe to run again"
+                run.running || run.hasReport -> "${run.answered} with data · ${run.acknowledged} ack only"
                 else -> "Asks the headset which command ids it answers"
             },
-            onClick = null,
-            enabled = false,
         )
         SwitchPreference(
             title = "Thorough sweep",
@@ -73,32 +68,18 @@ fun LazyListScope.SettingsFirmwareProbePage(
             checked = thorough,
             onCheckedChange = { if (!run.running) onThoroughChange(it) },
         )
-        ArrowPreference(
-            title = "How it works",
-            summary = "Sends one read request per id, waits for the answer, and records both " +
+        Note(
+            "Sends one read request per id, waits for the answer, and records both " +
                 "frames. Nothing is written to the headset.",
-            onClick = null,
-            enabled = false,
         )
-    }
-
-    item(key = "probe-actions") {
-        Row(
+        ActionButton(
+            text = if (run.running) "Stop" else "Start probe",
+            style = if (run.running) ActionStyle.Quiet else ActionStyle.Primary,
+            onClick = { if (run.running) onStop() else onStart(thorough) },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (run.running) {
-                Button(onClick = onStop, modifier = Modifier.weight(1f)) {
-                    Text(text = "Stop", style = MiuixTheme.textStyles.button)
-                }
-            } else {
-                Button(onClick = { onStart(thorough) }, modifier = Modifier.weight(1f)) {
-                    Text(text = "Start probe", style = MiuixTheme.textStyles.button)
-                }
-            }
-        }
+                .padding(horizontal = HqCardInset, vertical = 8.dp),
+        )
     }
 
     val answered = run.entries.filter { it.answered }.sortedBy { it.command }
@@ -119,8 +100,6 @@ fun LazyListScope.SettingsFirmwareProbePage(
                 title = "${acknowledgedOnly.size} ids answered empty",
                 summary = "The headset ACKs these reads but has no value for them: " +
                     acknowledgedOnly.joinToString(", "),
-                onClick = null,
-                enabled = false,
             )
         }
     }
@@ -130,8 +109,6 @@ fun LazyListScope.SettingsFirmwareProbePage(
             ArrowPreference(
                 title = "${unanswered.size} ids stayed silent",
                 summary = unanswered.joinToString(", "),
-                onClick = null,
-                enabled = false,
             )
         }
     }
@@ -143,16 +120,12 @@ fun LazyListScope.SettingsFirmwareProbePage(
                 summary = "Status frames the headset sent during the run in reply to the " +
                     "handshake the probe sends at start — on H3-class firmware this is where " +
                     "battery, button map and ANC state arrive",
-                onClick = null,
-                enabled = false,
             )
             for (push in run.pushes) {
                 ArrowPreference(
                     title = "Opcode 0x%02X · ${push.count}×".format(push.opcode) +
                         (if (push.decoded != null) " · decoded" else ""),
                     summary = listOfNotNull(push.frameHex, push.decoded).joinToString("\n"),
-                    onClick = null,
-                    enabled = false,
                 )
             }
         }
@@ -171,7 +144,7 @@ fun LazyListScope.SettingsFirmwareProbePage(
         }
     }
 
-    item(key = "probe-compare") {
+    SettingsGroup(key = "probe-compare", title = "Compare runs") {
         ProbeCompareSection(
             reports = savedReports,
             onCompare = onCompare,
@@ -185,15 +158,11 @@ private fun ProbeDiffRows(diff: ProbeDiff) {
     ArrowPreference(
         title = "Comparing",
         summary = "${diff.beforeName} → ${diff.afterName}",
-        onClick = null,
-        enabled = false,
     )
     if (!diff.hasDifferences) {
         ArrowPreference(
             title = "No changes between the two runs",
             summary = "${diff.unchanged}",
-            onClick = null,
-            enabled = false,
         )
         return
     }
@@ -226,8 +195,6 @@ private fun DiffRow(row: ProbeDiffRow, state: String) {
     ArrowPreference(
         title = "${row.key} · ${row.label}",
         summary = "$state\n${row.before ?: "(absent)"} → ${row.after ?: "(absent)"}",
-        onClick = null,
-        enabled = false,
     )
 }
 
@@ -237,61 +204,43 @@ private fun ProbeCompareSection(
     onCompare: (String, String) -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        SmallTitle(text = "Compare runs")
-        Card(insideMargin = PaddingValues(0.dp)) {
-            if (reports.size < 2) {
-                ArrowPreference(
-                    title = "No saved reports to compare yet",
-                    summary = "At least two saved reports are needed. Run the probe, change " +
-                        "one setting on the headset, then run it again.",
-                    onClick = null,
-                    enabled = false,
-                )
-                ArrowPreference(title = "Reload the list", onClick = onRefresh)
-            } else {
-                val names = reports.map { it.name }
-                var beforeIndex by remember { mutableStateOf(0) }
-                var afterIndex by remember { mutableStateOf(1) }
-                ArrowPreference(
-                    title = "How comparisons work",
-                    summary = "Run the probe, change one setting on the headset, then run it " +
-                        "again. Anything that moved between the two reports is where that " +
-                        "setting lives.",
-                    onClick = null,
-                    enabled = false,
-                )
-                OverlayDropdownPreference(
-                    items = names,
-                    selectedIndex = beforeIndex,
-                    title = "Before",
-                    summary = names.getOrNull(beforeIndex) ?: "",
-                    onSelectedIndexChange = { beforeIndex = it },
-                )
-                OverlayDropdownPreference(
-                    items = names,
-                    selectedIndex = afterIndex,
-                    title = "After",
-                    summary = names.getOrNull(afterIndex) ?: "",
-                    onSelectedIndexChange = { afterIndex = it },
-                )
-                ArrowPreference(
-                    title = "Compare",
-                    summary = "Show what differs between these two runs",
-                    onClick = {
-                        val before = reports.getOrNull(beforeIndex) ?: return@ArrowPreference
-                        val after = reports.getOrNull(afterIndex) ?: return@ArrowPreference
-                        onCompare(before.path, after.path)
-                    },
-                )
-                ArrowPreference(title = "Reload the list", onClick = onRefresh)
-            }
-        }
+    if (reports.size < 2) {
+        Note(
+            "At least two saved reports are needed. Run the probe, change " +
+                "one setting on the headset, then run it again.",
+        )
+    } else {
+        val names = reports.map { it.name }
+        var beforeIndex by remember { mutableStateOf(0) }
+        var afterIndex by remember { mutableStateOf(1) }
+        Note(
+            "Run the probe, change one setting on the headset, then run it " +
+                "again. Anything that moved between the two reports is where that " +
+                "setting lives.",
+        )
+        ReportPicker("Before", names, beforeIndex) { beforeIndex = it }
+        ReportPicker("After", names, afterIndex) { afterIndex = it }
+        ArrowPreference(
+            title = "Compare",
+            summary = "Show what differs between these two runs",
+            onClick = {
+                val before = reports.getOrNull(beforeIndex) ?: return@ArrowPreference
+                val after = reports.getOrNull(afterIndex) ?: return@ArrowPreference
+                onCompare(before.path, after.path)
+            },
+        )
     }
+    ArrowPreference(title = "Reload the list", icon = HqIcons.Refresh, onClick = onRefresh)
+}
+
+@Composable
+private fun ReportPicker(title: String, names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    OverlayDropdownPreference(
+        items = names,
+        selectedIndex = selected,
+        title = title,
+        onSelectedIndexChange = onSelect,
+    )
 }
 
 private const val MAX_DIFF_ROWS = 40
@@ -304,8 +253,6 @@ private fun ProbeEntryRow(entry: ProbeEntry) {
             append("${entry.elapsedMs} ms")
             entry.payloadHex?.let { append("\n$it") }
         },
-        onClick = null,
-        enabled = false,
     )
 }
 
@@ -318,7 +265,8 @@ private fun ReportActions(report: String, path: String?) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(
+        ActionButton(
+            text = "Copy",
             onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                     as? ClipboardManager
@@ -328,10 +276,10 @@ private fun ReportActions(report: String, path: String?) {
                 Toast.makeText(context, "Report copied", Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.weight(1f),
-        ) {
-            Text(text = "Copy", style = MiuixTheme.textStyles.button)
-        }
-        Button(
+        )
+        ActionButton(
+            text = "Share",
+            icon = HqIcons.Share,
             onClick = {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -343,16 +291,12 @@ private fun ReportActions(report: String, path: String?) {
                 )
             },
             modifier = Modifier.weight(1f),
-        ) {
-            Text(text = "Share", style = MiuixTheme.textStyles.button)
-        }
+        )
     }
     if (path != null) {
         ArrowPreference(
             title = "Saved to",
             summary = path,
-            onClick = null,
-            enabled = false,
         )
     }
 }

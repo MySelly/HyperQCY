@@ -15,15 +15,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.hyperqcy.protocol.AiAncState
-import dev.hyperqcy.ui.SettingsGroup
+import dev.hyperqcy.designsystem.ActionButton
+import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
-import dev.hyperqcy.designsystem.Button
+import dev.hyperqcy.designsystem.HqIcons
+import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.designsystem.SliderPreference
 import dev.hyperqcy.designsystem.SwitchPreference
-import dev.hyperqcy.designsystem.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import dev.hyperqcy.protocol.AiAncState
+import dev.hyperqcy.ui.PageItem
+import dev.hyperqcy.ui.SettingsGroup
 
 /**
  * AI ANC configuration (cmds 84 / 85 / 86 / 90, APK `AIAncStatusActivity` +
@@ -57,7 +59,7 @@ fun LazyListScope.SettingsAiAncPage(
     onRefresh: () -> Unit,
 ) {
     if (state == null && configs == null) {
-        SettingsGroup(key = "aianc") {
+        PageItem(key = "aianc") {
             NotReportedRow()
         }
         return
@@ -66,11 +68,12 @@ fun LazyListScope.SettingsAiAncPage(
     // The preview session emits no rows, so it rides inside whichever card is
     // actually on screen — never as its own empty card.
     if (state != null) {
-        SettingsGroup(key = "aianc-status", title = "Earbud Status") {
+        SettingsGroup(key = "aianc-status", title = "Status") {
             AiAncPreviewSession(onEnterPreview, onExitPreview, onRefresh)
             val enabled = state.status != AiAncState.STATUS_DISABLED
             SwitchPreference(
                 title = "AI noise cancellation",
+                icon = HqIcons.Spark,
                 summary = if (enabled) {
                     "Adapts cancellation to the noise around you"
                 } else {
@@ -81,9 +84,8 @@ fun LazyListScope.SettingsAiAncPage(
             )
             ArrowPreference(
                 title = "Activity Status",
-                summary = aiAncActivityLabel(state),
-                onClick = null,
-                enabled = false,
+                value = aiAncActivityLabel(state).takeIf { state.status != AiAncState.STATUS_LEARNING },
+                summary = aiAncActivityLabel(state).takeIf { state.status == AiAncState.STATUS_LEARNING },
             )
         }
     }
@@ -180,7 +182,6 @@ private fun AiAncConfigSection(
         items = actions.map { actionLabel(it) },
         selectedIndex = actions.indexOf(selected.status).coerceAtLeast(0),
         title = "Activity Status",
-        summary = "Currently Using: " + actionLabel(selected.status),
         onSelectedIndexChange = { index ->
             val next = actions.getOrNull(index) ?: return@OverlayDropdownPreference
             selectedKey = next to selectedKey.second
@@ -191,7 +192,6 @@ private fun AiAncConfigSection(
         items = scenes.map { sceneLabel(it) },
         selectedIndex = scenes.indexOf(selected.noiseScene).coerceAtLeast(0),
         title = "Environment",
-        summary = sceneLabel(selected.noiseScene),
         onSelectedIndexChange = { index ->
             val next = scenes.getOrNull(index) ?: return@OverlayDropdownPreference
             selectedKey = selectedKey.first to next
@@ -219,17 +219,19 @@ private fun AiAncConfigSection(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(
+        ActionButton(
+            text = "Save",
+            style = ActionStyle.Primary,
             onClick = {
                 dirty.values.forEach(onApplyEntry)
                 dirty.clear()
             },
             enabled = dirty.isNotEmpty(),
             modifier = Modifier.weight(1f),
-        ) {
-            Text(text = "Save", style = MiuixTheme.textStyles.button)
-        }
-        Button(
+        )
+        ActionButton(
+            // APK `home_aianc_defset`.
+            text = "Default Settings",
             onClick = {
                 dirty.clear()
                 onReset()
@@ -238,20 +240,10 @@ private fun AiAncConfigSection(
             // reported default table there is nothing to push.
             enabled = !defaults.isNullOrEmpty(),
             modifier = Modifier.weight(1f),
-        ) {
-            // APK `home_aianc_defset`.
-            Text(text = "Default Settings", style = MiuixTheme.textStyles.button)
-        }
+        )
     }
-    Text(
-        // APK `home_aianc_deftip`.
-        text = "Re-enabling this will reset the earbuds to default settings.",
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    )
+    // APK `home_aianc_deftip`.
+    Note("Re-enabling this will reset the earbuds to default settings.")
 }
 
 /** Live status readout, using the APK's own English strings. */

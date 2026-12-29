@@ -31,7 +31,6 @@ import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.VerticalLiquidSlider
 import dev.hyperqcy.designsystem.isLiquidVerticalSliderEnabled
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -98,7 +97,7 @@ private fun EqBandColumn(
     ) {
         Text(
             text = formatDb(shown),
-            style = MiuixTheme.textStyles.footnote1,
+            style = ZeroTheme.typography.caption,
             color = if (active) colors.accent else colors.contentMuted,
             fontSize = 10.sp,
             maxLines = 1,
@@ -205,7 +204,7 @@ private fun EqBandColumn(
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,
-            style = MiuixTheme.textStyles.footnote1,
+            style = ZeroTheme.typography.caption,
             color = colors.contentMuted,
             fontSize = 10.sp,
             maxLines = 1,
