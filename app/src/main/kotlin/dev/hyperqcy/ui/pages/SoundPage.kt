@@ -18,6 +18,7 @@ import dev.hyperqcy.designsystem.ModeOption
 import dev.hyperqcy.designsystem.ModeSelector
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.SwitchPreference
+import dev.hyperqcy.eq.NamedCurve
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqPreset
@@ -59,6 +60,9 @@ fun LazyListScope.SettingsSoundPage(
     onClassicBand: (Int, Int, List<Int>?) -> Unit = { _, _, _ -> },
     onClassicReset: () -> Unit = {},
     onImportEq: (SharedEq) -> Unit = {},
+    curves: List<NamedCurve> = emptyList(),
+    onSaveCurve: (String, SharedEq) -> Unit = { _, _ -> },
+    onDeleteCurve: (String) -> Unit = {},
     onOpenAutoEq: () -> Unit = {},
     deviceName: String? = null,
     onPanelEq: (EqSettings) -> Unit = {},
@@ -119,6 +123,13 @@ fun LazyListScope.SettingsSoundPage(
     }
 
     if (onResetEq != null) {
+        MyCurvesGroup(
+            curves = curves,
+            shared = shared,
+            onSave = onSaveCurve,
+            onApply = onImportEq,
+            onDelete = onDeleteCurve,
+        )
         EqShareGroup(shared = shared, onImport = onImportEq)
         SettingsGroup(key = "sound-layout", title = "Equaliser layout") {
             SwitchPreference(

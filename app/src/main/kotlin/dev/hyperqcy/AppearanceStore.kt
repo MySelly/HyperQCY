@@ -97,6 +97,18 @@ object AppearanceStore {
             .apply()
     }
 
+    /** A value of the type stored under [key], or null for a key this version does not use. */
+    fun typeOf(key: String): Any? = when (key) {
+        KEY_KEY_COLOR, KEY_GLASS_INTENSITY, KEY_UI_SCALE, KEY_REFRESH_RATE -> 0
+        KEY_DYNAMIC_COLOR, KEY_PURE_BLACK, KEY_TOP_BAR_BLUR, KEY_SMOOTH_CORNERS,
+        KEY_ELASTIC_SCROLL, KEY_OLD_EQ_SLIDERS, KEY_HAPTICS,
+        -> false
+        KEY_INTERFACE_STYLE, KEY_UI_LANGUAGE, KEY_DARK_MODE, KEY_PALETTE, KEY_GLASS_MODE,
+        KEY_MOTION, KEY_LIST_DENSITY, KEY_TOP_BAR, KEY_DIALOG_POSITION, KEY_PAGE_TRANSITION,
+        -> ""
+        else -> null
+    }
+
     private inline fun <reified T : Enum<T>> SharedPreferences.enum(key: String, default: T): T =
         getString(key, null)?.let { stored -> enumValues<T>().firstOrNull { it.name == stored } }
             ?: default

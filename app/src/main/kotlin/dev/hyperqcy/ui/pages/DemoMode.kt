@@ -16,11 +16,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.zeroui.kit.motion.LocalReducedMotion
+import dev.hyperqcy.apps.AppProfile
+import dev.hyperqcy.apps.LaunchableApp
 import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.automation.automationSummary
+import dev.hyperqcy.battery.BatteryInsight
+import dev.hyperqcy.battery.BatterySample
+import dev.hyperqcy.battery.MonthlyRuntime
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.i18n.UiLanguage
 import dev.hyperqcy.diagnostics.ProbeRun
+import dev.hyperqcy.eq.NamedCurve
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.Alarm
 import dev.hyperqcy.protocol.AncScene
@@ -37,6 +43,7 @@ import dev.hyperqcy.protocol.NoiseMode
 import dev.hyperqcy.protocol.PairedPhone
 import dev.hyperqcy.protocol.PromptLanguage
 import dev.hyperqcy.protocol.QcyCommandId
+import dev.hyperqcy.protocol.SharedEq
 import dev.hyperqcy.protocol.SingleValuePicker
 import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchGesture
@@ -49,6 +56,7 @@ import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsNav
 import dev.hyperqcy.ui.SettingsPageScaffold
 import dev.hyperqcy.ui.wash
+import java.time.YearMonth
 
 /**
  * Demo mode: the whole settings tree populated with sample QCY H3S data and no Bluetooth
@@ -153,6 +161,19 @@ fun DemoModeScreen(
                     onClassicPreset = {},
                     onClassicBand = { _, _, _ -> },
                     onClassicReset = {},
+                    onImportEq = { shared ->
+                        state.eq = state.eq.copy(
+                            masterGainCentiDb = shared.masterGainCentiDb,
+                            bands = shared.parametricBands(),
+                        )
+                    },
+                    curves = state.curves,
+                    onSaveCurve = { name, shared ->
+                        state.curves = state.curves.filterNot { it.name == name } + NamedCurve(name, shared)
+                    },
+                    onDeleteCurve = { name ->
+                        state.curves = state.curves.filterNot { it.name == name }
+                    },
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },
                     deviceName = DEMO_NAME,
                     onPanelEq = { target ->
@@ -330,6 +351,67 @@ fun DemoModeScreen(
                     },
                 )
 
+                SettingsDestination.BATTERY -> SettingsBatteryPage(
+                    samples = state.batterySamples,
+                    insight = DemoBatteryInsight,
+                    nowMinute = state.nowMinute,
+                    onClear = { state.batterySamples = emptyList() },
+                )
+
+                SettingsDestination.PHONE -> SettingsPhonePage(
+                    state = state.phone,
+                    actions = PhoneActions(
+                        onKeepConnected = { state.phone = state.phone.copy(keepConnected = it) },
+                        onLinked = { state.phone = state.phone.copy(linked = it) },
+                        onRememberPlace = { state.phone = state.phone.copy(rememberPlace = it) },
+                        onPlaceInBackground = { state.phone = state.phone.copy(placeInBackground = true) },
+                    ),
+                )
+
+                SettingsDestination.APP_PROFILES -> SettingsAppProfilesPage(
+                    profiles = state.appProfiles,
+                    active = null,
+                    usageAccess = true,
+                    onRequestUsageAccess = {},
+                    onAdd = { nav = nav.push(SettingsDestination.APP_PICKER) },
+                    onOpen = {
+                        state.editedApp = it.packageName
+                        nav = nav.push(SettingsDestination.APP_PROFILE)
+                    },
+                )
+
+                SettingsDestination.APP_PICKER -> SettingsAppPickerPage(
+                    apps = DemoApps.filter { app ->
+                        state.appProfiles.none { it.packageName == app.packageName }
+                    },
+                    query = state.appQuery,
+                    onQuery = { state.appQuery = it },
+                    onPick = { app ->
+                        state.appProfiles += AppProfile(app.packageName, app.label)
+                        state.editedApp = app.packageName
+                        nav = nav.pop().push(SettingsDestination.APP_PROFILE)
+                    },
+                )
+
+                SettingsDestination.APP_PROFILE -> {
+                    val profile = state.appProfiles.firstOrNull { it.packageName == state.editedApp }
+                    if (profile != null) {
+                        SettingsAppProfilePage(
+                            profile = profile,
+                            curves = state.curves.map { it.name },
+                            onChange = { changed ->
+                                state.appProfiles = state.appProfiles.map {
+                                    if (it.packageName == changed.packageName) changed else it
+                                }
+                            },
+                            onDelete = {
+                                nav = nav.pop()
+                                state.appProfiles -= profile
+                            },
+                        )
+                    }
+                }
+
                 SettingsDestination.ADVANCED -> SettingsAdvancedPage(
                     envAdaptation = state.envAdaptation,
                     hearHealth = state.hearHealth,
@@ -485,6 +567,18 @@ private class DemoState {
     var pairName by mutableStateOf<String?>(DEMO_NAME)
     var automation by mutableStateOf(DeviceAutomation(scheduleEnabled = true, lowBatteryAlerts = true))
 
+    var curves by mutableStateOf(
+        listOf(NamedCurve("Evening", SharedEq.fromEqSettings(demoEq(presetIndex = 2)))),
+    )
+    var phone by mutableStateOf(PhoneState(linked = true))
+    var appProfiles by mutableStateOf(
+        listOf(AppProfile("demo.music", "Music", noiseMode = NoiseMode.ANC, curve = "Evening")),
+    )
+    var editedApp by mutableStateOf<String?>(null)
+    var appQuery by mutableStateOf("")
+    val nowMinute = System.currentTimeMillis() / 60_000
+    var batterySamples by mutableStateOf(demoBatteryDay(nowMinute))
+
     fun selectNoiseMode(mode: NoiseMode) {
         noiseMode = mode
         anc = anc?.copy(mode = mode)
@@ -542,6 +636,40 @@ private class DemoState {
         assumesNoiseAndSound = true,
         assumesTouch = true,
     )
+}
+
+private val DemoApps = listOf("Browser", "Calls", "Game", "Music", "Podcasts", "Video").map {
+    LaunchableApp("demo.${it.lowercase()}", it)
+}
+
+private val DemoBatteryInsight = YearMonth.now().let { month ->
+    BatteryInsight(
+        remainingMinutes = 1_490,
+        fullChargeMinutes = 1_910,
+        months = listOf(
+            MonthlyRuntime(month.minusMonths(3), 2_080),
+            MonthlyRuntime(month.minusMonths(2), 2_050),
+            MonthlyRuntime(month.minusMonths(1), 1_960),
+            MonthlyRuntime(month, 1_910),
+        ),
+    )
+}
+
+/** Two listening sessions of the last day, with the headset away in between. */
+private fun demoBatteryDay(now: Long): List<BatterySample> {
+    fun session(from: Long, minutes: Long, level: Int, drain: Int) = (0..minutes step 15).map { minute ->
+        BatterySample(
+            minute = from + minute,
+            left = level - (drain * minute / minutes).toInt(),
+            right = level - (drain * minute / minutes).toInt(),
+            case = 0,
+            leftCharging = false,
+            rightCharging = false,
+            connected = minute < minutes || from + minute == now,
+        )
+    }
+    return session(now - 1_260, minutes = 240, level = 100, drain = 12) +
+        session(now - 195, minutes = 195, level = 88, drain = 10)
 }
 
 /** The H3S "Pop" panel preset written into an editable curve. */

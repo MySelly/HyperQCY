@@ -15,8 +15,8 @@ headset's Bluetooth LE protocol directly — no QCY account, no analytics, no ad
 
 ## Scope
 
-HyperQCY contains the headphone controls, and nothing else: no companion service, no system
-hooks, no account.
+HyperQCY contains the headphone controls and what the phone can add to them. There is no account
+and no server: everything the app stores stays on the phone.
 
 Controls, each shown only where the headset reports it:
 
@@ -237,7 +237,7 @@ pushed button/ANC reports with it. While a session is open the
 app therefore runs a `connectedDevice` foreground service
 (`ConnectionKeepAliveService`) with a single low-importance, silent notification naming the
 headset. It starts on connect, stays up while a dropped link is being reopened, and stops on
-disconnect or once reconnecting has given up (and with the session's view model), so it is never
+disconnect or once reconnecting has given up, so it is never
 a permanent daemon — with no session open there is no notification and no service.
 
 **When the headset does not answer.** Each connection attempt has a time limit, and a silent
@@ -266,6 +266,29 @@ mode command, for instance). They are configured per device under **Phone featur
 Automation state is keyed by the control endpoint, so a T13 and an H3 keep separate settings.
 The engine lives with the session and stops on disconnect; the stored configuration is kept for
 the next connection.
+
+**On this phone.** These also run in the app and are shared by all headsets:
+
+- **Notification** — while a session is open it shows the battery and the time left, with buttons
+  for noise cancellation, transparency and off.
+- **Quick Settings tile and widget** — the tile steps through the three noise modes; the widget
+  shows the battery and switches the mode. Both can be added from **On this phone**.
+- **Connect by itself** — links one headset as an Android companion device, so the system starts
+  HyperQCY when it connects to the phone. HyperOS also needs autostart allowed and the battery
+  restriction lifted.
+- **Stay connected in the background** — keeps the session after the app is swiped away.
+- **App profiles** — a noise mode, game mode and equaliser curve for as long as a chosen app is
+  on screen, then back to what was set before unless you changed it yourself. Needs Android's
+  usage access, which only you can grant; the app on screen is checked and never recorded.
+- **Battery history** — the last 24 hours, the time left at the current drain, and how long a full
+  charge lasted each month, which shows the battery wearing. The estimates need some listening
+  time first.
+- **My curves** — up to 50 equaliser curves saved under your own names. A curve is converted when
+  it is applied, so one saved on a parametric headset also works on a graphic one.
+- **Remember the last place** — off by default. Saves where the phone was when the connection
+  ended, to help find a lost headset. Only the latest place is kept, and turning it off deletes it.
+- **Backup** — all settings in one text file: appearance, automations, curves and app profiles.
+  The battery history and the last place are left out.
 
 **Firmware probe.** **Device → Firmware probe** is a read-only diagnostic: it sends one state
 read per command id (`FE 01 <id>` on JieLi RCSP, the A001 read request otherwise), records the

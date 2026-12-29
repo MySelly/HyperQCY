@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every text here is a sample for the widget picker; HeadsetWidget replaces them all. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="7dp"
+    tools:ignore="HardcodedText">
+
+    <TextView
+        android:id="@+id/widget_battery"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Left 80% · Right 80%"
+        android:textColor="@color/widget_text_muted"
+        android:textSize="12sp"
+        android:gravity="center"
+        android:layout_marginBottom="2dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
+
+        <TextView
+            android:id="@+id/widget_anc"
+            style="@style/WidgetButton"
+            android:text="ANC" />
+
+        <TextView
+            android:id="@+id/widget_transparency"
+            style="@style/WidgetButton"
+            android:text="Transparency"
+            android:layout_marginHorizontal="6dp" />
+
+        <TextView
+            android:id="@+id/widget_off"
+            style="@style/WidgetButton"
+            android:text="Off" />
+    </LinearLayout>
+</LinearLayout>

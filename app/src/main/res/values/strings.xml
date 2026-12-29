@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HyperQCY</string>
+    <string name="app_name" translatable="false">HyperQCY</string>
+    <!-- Shown by Android itself, so these follow the phone's language. -->
+    <string name="tile_noise">Noise control</string>
+    <string name="widget_label">Headset</string>
+    <string name="widget_description">Battery and noise mode</string>
 </resources>

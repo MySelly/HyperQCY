@@ -10,9 +10,14 @@ import android.content.IntentFilter
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.hyperqcy.apps.AppProfileEngine
+import dev.hyperqcy.apps.AppProfileHeadset
+import dev.hyperqcy.apps.AppProfileStore
+import dev.hyperqcy.apps.ForegroundAppReader
 import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.automation.DeviceAutomationEngine
 import dev.hyperqcy.autoeq.AutoEqStore
+import dev.hyperqcy.backup.FullBackup
 import dev.hyperqcy.bluetooth.BleScanner
 import dev.hyperqcy.bluetooth.ConnectionState
 import dev.hyperqcy.bluetooth.DiscoveredDevice
@@ -39,12 +44,16 @@ import dev.hyperqcy.diagnostics.readProbeReport
 import dev.hyperqcy.diagnostics.parseProbeReport
 import dev.hyperqcy.diagnostics.probeCommands
 import dev.hyperqcy.diagnostics.writeProbeReport
+import dev.hyperqcy.eq.EqLibrary
+import dev.hyperqcy.integration.IntegrationSettings
+import dev.hyperqcy.integration.IntegrationStore
 import dev.hyperqcy.monitor.ConnectionKeepAliveService
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
 import dev.hyperqcy.protocol.Alarm
 import dev.hyperqcy.protocol.Balance
+import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.EqSettings
@@ -84,6 +93,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Date
 
 /** Spacing between firmware-probe reads; some firmware drops a burst of answers. */
@@ -98,6 +108,12 @@ private const val PROBE_PROVOKE_WAIT_MILLIS = 700L
  */
 private const val BUSY_SETTLE_MILLIS = 400L
 
+
+/** How long a request from outside the app may take to reach the remembered headset. */
+private const val REQUEST_CONNECT_TIMEOUT_MILLIS = 25_000L
+
+/** How long such a request waits for the settings that are applied on every connect. */
+private const val REQUEST_SETTLE_TIMEOUT_MILLIS = 8_000L
 
 /** The headset connected last, remembered so the session can be re-opened after a restart. */
 private const val LAST_DEVICE_PREFERENCES = "hyperqcy_last_device"
@@ -138,8 +154,15 @@ sealed interface AutoEqStatus {
     data class Unavailable(val profileName: String) : AutoEqStatus
 }
 
+/** The saved headset's audio identity. */
+data class RememberedHeadset(val address: String, val name: String?)
+
 /**
- * Thin UI-facing wrapper over [QcySession].
+ * Owns the headset session and everything the app does with it.
+ *
+ * In the app there is one instance per process, kept by [HyperQcyApplication], not by the
+ * screen: the notification, the Quick Settings tile, the widget and the companion service all
+ * need the session while no activity exists.
  *
  * Every feature the headset has not reported stays `null`, which is what the pages use
  * to hide unsupported controls instead of guessing.
@@ -244,6 +267,30 @@ class MainViewModel internal constructor(
     private val appearancePrefs = getApplication<Application>()
         .getSharedPreferences(AppearanceStore.PREFERENCES, Context.MODE_PRIVATE)
 
+    private val integrationPrefs = getApplication<Application>()
+        .getSharedPreferences(IntegrationStore.PREFERENCES, Context.MODE_PRIVATE)
+
+    private val _integrations = MutableStateFlow(IntegrationStore.read(integrationPrefs))
+
+    /** How the app behaves on the phone while its screen is closed. */
+    val integrations: StateFlow<IntegrationSettings> = _integrations.asStateFlow()
+
+    fun setIntegrations(settings: IntegrationSettings) {
+        IntegrationStore.write(integrationPrefs, settings)
+        _integrations.value = settings
+    }
+
+    /** Named curves the user saved; the same list for every headset. */
+    val eqLibrary = EqLibrary(application)
+
+    /** Settings that follow the app on screen, and what they are doing now. */
+    val appProfiles = AppProfileEngine(
+        store = AppProfileStore(application),
+        foreground = ForegroundAppReader(application),
+        headset = AppProfileTarget(),
+        scope = viewModelScope,
+    )
+
     private val lastDevicePrefs = getApplication<Application>()
         .getSharedPreferences(LAST_DEVICE_PREFERENCES, Context.MODE_PRIVATE)
 
@@ -314,6 +361,9 @@ class MainViewModel internal constructor(
 
     private var autoEqReapplyJob: Job? = null
 
+    /** Set between the app's screen being closed and it being opened again. */
+    private var screenClosed = false
+
     /** Report files on disk, newest first, for the compare pickers. */
     private val _savedProbeReports = MutableStateFlow<List<SavedProbeReport>>(emptyList())
     val savedProbeReports: StateFlow<List<SavedProbeReport>> = _savedProbeReports.asStateFlow()
@@ -333,6 +383,7 @@ class MainViewModel internal constructor(
                 BluetoothDevice::class.java,
             ) ?: return
             if (!isRememberedEndpoint(device)) return
+            if (screenClosed && !_integrations.value.keepConnected) return
             ensureConnection()
         }
     }
@@ -412,7 +463,11 @@ class MainViewModel internal constructor(
                     automationTarget?.let { (address, name) ->
                         automation.start(address, name, after = autoEqReapplyJob)
                     }
+                    // Its writes come last: what the app on screen asks for wins over the
+                    // settings that are applied on every connect.
+                    appProfiles.start(after = automation.settled)
                 } else {
+                    appProfiles.stop()
                     automation.stop()
                 }
             }
@@ -654,6 +709,30 @@ class MainViewModel internal constructor(
 
     fun setNoiseMode(mode: NoiseMode) = launch { session.setNoiseMode(mode) }
 
+    /**
+     * Sets [mode] from outside the app: the notification, the tile or the widget.
+     *
+     * The process may have been started just for this, so the remembered headset is connected
+     * first and the settings applied on connect are let through before the user's choice.
+     * Returns false when no headset could be reached in time.
+     */
+    suspend fun requestNoiseMode(mode: NoiseMode): Boolean {
+        if (!session.ready.value) {
+            if (isLinkIdle()) {
+                // The user asked for this one, so the gap between automatic tries is no reason
+                // to do nothing.
+                lastAutoConnectMillis = null
+                ensureConnection()
+            }
+            withTimeoutOrNull(REQUEST_CONNECT_TIMEOUT_MILLIS) { session.ready.first { it } }
+                ?: return false
+            withTimeoutOrNull(REQUEST_SETTLE_TIMEOUT_MILLIS) { automation.settled.first { it } }
+        }
+        return runCatching { session.setNoiseMode(mode) }
+            .onFailure { if (it is CancellationException) throw it }
+            .isSuccess
+    }
+
     fun setAncScene(scene: AncScene) = launch { session.setAncScene(scene) }
 
     fun setAncLevel(level: Int) {
@@ -763,37 +842,141 @@ class MainViewModel internal constructor(
      */
     fun importSharedEq(shared: SharedEq) {
         clearSavedAutoEq()
-        launch {
-            val deviceName = _connectedDevice.value?.name ?: _connectedDevice.value?.displayName
-            val limitDb = autoEqLimitDbFor(deviceName)
-            val limitCentiDb = limitDb * 100
-            val parametric = listOfNotNull(
-                session.equalizer.value,
-                session.equalizerLeft.value,
-                session.equalizerRight.value,
-            ).distinctBy { it.command }
-            if (parametric.isNotEmpty()) {
-                val bands = shared.parametricBands(limitCentiDb = limitCentiDb)
-                val master = if (shared.kind == EqShareKind.PARAMETRIC) {
-                    shared.masterGainCentiDb.coerceIn(-limitCentiDb, limitCentiDb)
-                } else {
-                    0
-                }
-                parametric.forEach { target ->
-                    session.setEqualizer(
-                        target.copy(
-                            index = EqPreset.CUSTOM_INDEX,
-                            masterGainCentiDb = master,
-                            bands = bands,
-                        ),
-                    )
-                }
-                return@launch
+        launch { writeSharedEq(shared) }
+    }
+
+    /** Writes [shared] to whichever equaliser the headset reported; false when it has none. */
+    private suspend fun writeSharedEq(shared: SharedEq): Boolean {
+        val deviceName = _connectedDevice.value?.name ?: _connectedDevice.value?.displayName
+        val limitDb = autoEqLimitDbFor(deviceName)
+        val limitCentiDb = limitDb * 100
+        val parametric = parametricEqualizers()
+        if (parametric.isNotEmpty()) {
+            val bands = shared.parametricBands(limitCentiDb = limitCentiDb)
+            val master = if (shared.kind == EqShareKind.PARAMETRIC) {
+                shared.masterGainCentiDb.coerceIn(-limitCentiDb, limitCentiDb)
+            } else {
+                0
             }
-            if (session.classicEq.value != null || session.transport.value == Transport.JIELI) {
-                session.setClassicEqCurve(shared.classicGains(limitDb = limitDb))
+            parametric.forEach { target ->
+                session.setEqualizer(
+                    target.copy(
+                        index = EqPreset.CUSTOM_INDEX,
+                        masterGainCentiDb = master,
+                        bands = bands,
+                    ),
+                )
+            }
+            return true
+        }
+        if (session.classicEq.value != null || session.transport.value == Transport.JIELI) {
+            session.setClassicEqCurve(shared.classicGains(limitDb = limitDb))
+            return true
+        }
+        return false
+    }
+
+    private fun parametricEqualizers(): List<EqSettings> = listOfNotNull(
+        session.equalizer.value,
+        session.equalizerLeft.value,
+        session.equalizerRight.value,
+    ).distinctBy { it.command }
+
+    /** The session as [AppProfileEngine] sees it. */
+    private inner class AppProfileTarget : AppProfileHeadset {
+        override fun noiseMode(): NoiseMode? =
+            session.ancSetting.value?.mode ?: session.noiseMode.value
+
+        override fun gameMode(): Boolean? = session.gameMode.value ?: session.gameConfig.value?.enabled
+
+        override suspend fun setNoiseMode(mode: NoiseMode) = session.setNoiseMode(mode)
+
+        override suspend fun setGameMode(enabled: Boolean) {
+            val config = session.gameConfig.value
+            if (session.gameMode.value == null && config != null) {
+                session.setGameConfig(enabled, config.tipEnabled)
+            } else {
+                session.setGameMode(enabled)
             }
         }
+
+        /** The equaliser exactly as reported, presets included, so it can be put back. */
+        override fun equalizer(): Any? = parametricEqualizers().ifEmpty { null }
+            ?: session.classicEq.value
+
+        override suspend fun setCurve(name: String): Boolean {
+            val curve = eqLibrary.find(name) ?: return false
+            return writeSharedEq(curve.shared)
+        }
+
+        override suspend fun restoreEqualizer(saved: Any) {
+            when (saved) {
+                is List<*> -> saved.filterIsInstance<EqSettings>().forEach { session.setEqualizer(it) }
+                is ClassicEqualizer ->
+                    if (saved.isCustom) {
+                        session.setClassicEqCurve(saved.gains)
+                    } else {
+                        session.setClassicEqPreset(saved.mode)
+                    }
+            }
+        }
+    }
+
+    // --- backup ---
+
+    /** Every setting the app keeps, as the text of a backup file. */
+    fun exportBackup(): String = FullBackup.export(getApplication())
+
+    /**
+     * Replaces the app's settings with those in [text] and starts using them at once.
+     * Returns false, changing nothing, when [text] is not a HyperQCY backup.
+     */
+    fun restoreBackup(text: String): Boolean {
+        if (!FullBackup.restore(getApplication(), text)) return false
+        _appearance.value = AppearanceStore.read(appearancePrefs)
+        _uiLanguage.value =
+            UiLanguage.fromStored(appearancePrefs.getString(AppearanceStore.KEY_UI_LANGUAGE, null))
+        _integrations.value = IntegrationStore.read(integrationPrefs)
+        eqLibrary.reload()
+        appProfiles.reload()
+        automation.reload()
+        _savedAutoEqProfile.value =
+            (connectionState.value as? ConnectionState.Connected)?.let { savedAutoEqProfileName(it.address) }
+        return true
+    }
+
+    // --- outside the app's screen ---
+
+    /** Classic Bluetooth address and name of the remembered headset, for the companion link. */
+    fun rememberedHeadset(): RememberedHeadset? {
+        val control = lastDevicePrefs.getString(KEY_LAST_CONTROL_ADDRESS, null) ?: return null
+        val media = lastDevicePrefs.getString(KEY_LAST_MEDIA_ADDRESS, null)
+        return RememberedHeadset(
+            address = media ?: control,
+            name = lastDevicePrefs.getString(KEY_LAST_MEDIA_NAME, null)
+                ?: lastDevicePrefs.getString(KEY_LAST_CONTROL_NAME, null),
+        )
+    }
+
+    /** The key per-headset data is stored under, or null while no headset is in use. */
+    val headsetKey: String? get() = automationTarget?.first
+
+    /** The app's screen was opened. */
+    fun onScreenOpened() {
+        screenClosed = false
+    }
+
+    /**
+     * The app's screen was closed for good. The session stays open for the notification, the
+     * tile and the widget unless the user turned that off.
+     */
+    fun onScreenClosed() {
+        screenClosed = true
+        stopScan()
+        if (_integrations.value.keepConnected) return
+        cancelConnect()
+        // Opening the app again must connect straight away.
+        lastAutoConnectMillis = null
     }
 
     fun requestClassicEq() = launch { session.requestClassicEq() }
@@ -1144,6 +1327,7 @@ class MainViewModel internal constructor(
     fun clearSavedAutoEq() {
         autoEqDeviceKeys().forEach { AutoEqStore.clear(getApplication(), it) }
         _savedAutoEqProfile.value = null
+        appProfiles.onEqualizerChangedByUser()
     }
 
     private fun saveAutoEqProfile(profileName: String) {
@@ -1419,6 +1603,7 @@ class MainViewModel internal constructor(
         scanJob?.cancel()
         probeJob?.cancel()
         runCatching { getApplication<Application>().unregisterReceiver(aclReceiver) }
+        appProfiles.stop()
         automation.detach()
         session.close()
         // The session lives in this view model; once it is gone the keep-alive would only be

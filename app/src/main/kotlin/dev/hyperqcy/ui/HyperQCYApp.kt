@@ -38,7 +38,12 @@ import com.zeroui.kit.motion.LocalReducedMotion
 import com.zeroui.kit.navigation.PageTransition
 import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.MainViewModel
+import dev.hyperqcy.apps.AppProfile
+import dev.hyperqcy.apps.LaunchableApp
+import dev.hyperqcy.apps.launchableApps
 import dev.hyperqcy.automation.automationSummary as automationHomeSummary
+import dev.hyperqcy.battery.BatterySample
+import dev.hyperqcy.battery.batteryInsight
 import dev.hyperqcy.bluetooth.BleScanner
 import dev.hyperqcy.bluetooth.ConnectionState
 import dev.hyperqcy.bluetooth.Transport
@@ -47,9 +52,12 @@ import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.IconButton
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.ambienceTint
+import dev.hyperqcy.location.LastSeenStore
+import dev.hyperqcy.monitor.HeadsetSurfaces
 import dev.hyperqcy.protocol.HeadActionCatalog
 import dev.hyperqcy.protocol.LedEffect
 import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.ui.pages.BackupActions
 import dev.hyperqcy.ui.pages.DemoModeScreen
 import dev.hyperqcy.ui.pages.HomeActions
 import dev.hyperqcy.ui.pages.HomeState
@@ -57,9 +65,13 @@ import dev.hyperqcy.ui.pages.SettingsAboutPage
 import dev.hyperqcy.ui.pages.SettingsAdvancedPage
 import dev.hyperqcy.ui.pages.SettingsAiAncPage
 import dev.hyperqcy.ui.pages.SettingsAlarmsPage
+import dev.hyperqcy.ui.pages.SettingsAppPickerPage
+import dev.hyperqcy.ui.pages.SettingsAppProfilePage
+import dev.hyperqcy.ui.pages.SettingsAppProfilesPage
 import dev.hyperqcy.ui.pages.SettingsAppearancePage
 import dev.hyperqcy.ui.pages.SettingsAutoEqPage
 import dev.hyperqcy.ui.pages.SettingsAutomationPage
+import dev.hyperqcy.ui.pages.SettingsBatteryPage
 import dev.hyperqcy.ui.pages.SettingsDeviceInfoPage
 import dev.hyperqcy.ui.pages.SettingsFirmwareProbePage
 import dev.hyperqcy.ui.pages.SettingsGamePage
@@ -69,6 +81,7 @@ import dev.hyperqcy.ui.pages.SettingsLedPage
 import dev.hyperqcy.ui.pages.SettingsMorePage
 import dev.hyperqcy.ui.pages.SettingsNoisePage
 import dev.hyperqcy.ui.pages.SettingsPairedPhonesPage
+import dev.hyperqcy.ui.pages.SettingsPhonePage
 import dev.hyperqcy.ui.pages.SettingsPowerPage
 import dev.hyperqcy.ui.pages.SettingsQualityPage
 import dev.hyperqcy.ui.pages.SettingsSleepPage
@@ -81,7 +94,9 @@ import dev.hyperqcy.ui.pages.ambienceOf
 import dev.hyperqcy.ui.pages.deviceHomeContent
 import dev.hyperqcy.ui.pages.label
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -182,6 +197,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     var eqEarLeft by remember { mutableStateOf(true) }
     // Firmware probe: whether the next run sweeps every id, not just the documented ones.
     var probeThorough by remember { mutableStateOf(false) }
+    val backup = remember(viewModel) {
+        BackupActions(export = viewModel::exportBackup, restore = viewModel::restoreBackup)
+    }
     val connected = connection as? ConnectionState.Connected
     val activeDevice = connectedDevice
         ?: devices.firstOrNull { it.address == connected?.address }
@@ -209,7 +227,11 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 title = SettingsDestination.APPEARANCE.title,
                 onBack = { showAppearance = false },
             ) {
-                SettingsAppearancePage(settings = appearance, onChange = viewModel::setAppearance)
+                SettingsAppearancePage(
+                    settings = appearance,
+                    onChange = viewModel::setAppearance,
+                    backup = backup,
+                )
             }
             showUsbProbe -> SettingsPageScaffold(
                 title = SettingsDestination.USB_PROBE.title,
@@ -233,12 +255,29 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 onOpenAppearance = { showAppearance = true },
                 onOpenDemo = { showDemo = true },
                 onOpenUsbProbe = { showUsbProbe = true },
+                // Read when the list comes back, which is also when a connection has ended.
+                lastSeen = remember(reconnecting, busy) { LastSeenStore.read(context) },
+                onOpenPlace = { openPlace(context, it) },
             )
         }
         return
     }
 
     var nav by remember { mutableStateOf(SettingsNav()) }
+    val curves by viewModel.eqLibrary.curves.collectAsStateWithLifecycle()
+    val appProfiles by viewModel.appProfiles.profiles.collectAsStateWithLifecycle()
+    val activeAppProfile by viewModel.appProfiles.active.collectAsStateWithLifecycle()
+    val (usageAccess, requestUsageAccess) = rememberUsageAccess()
+    val (phoneState, phoneActions) = rememberPhoneIntegration(viewModel)
+    val batteryHistory = HeadsetSurfaces.batteryRecorder
+    val noSamples = remember { MutableStateFlow(emptyList<BatterySample>()) }
+    val batterySamples by (batteryHistory?.samples ?: noSamples).collectAsStateWithLifecycle()
+    val batteryInsight = remember(batterySamples) { batteryInsight(batterySamples) }
+    val batteryNow = remember(batterySamples) { System.currentTimeMillis() / 60_000 }
+    // The app whose profile is being edited, and the list to pick a new one from.
+    var editedApp by remember { mutableStateOf<String?>(null) }
+    var installedApps by remember { mutableStateOf<List<LaunchableApp>?>(null) }
+    var appQuery by remember { mutableStateOf("") }
 
     // A drop or reconnect always lands back on the device home page.
     LaunchedEffect(connected.address) {
@@ -396,6 +435,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onClassicBand = { index, gain, base -> viewModel.setClassicEqBand(index, gain, base) },
                     onClassicReset = viewModel::resetClassicEq,
                     onImportEq = viewModel::importSharedEq,
+                    curves = curves,
+                    onSaveCurve = viewModel.eqLibrary::save,
+                    onDeleteCurve = viewModel.eqLibrary::delete,
                     onOpenAutoEq = { nav = nav.push(SettingsDestination.AUTOEQ) },
                     deviceName = deviceName,
                     onPanelEq = { viewModel.usePanelEqLayout(it, deviceName) },
@@ -568,6 +610,65 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onClearProfile = viewModel::clearAutomationProfile,
                 )
 
+                SettingsDestination.BATTERY -> SettingsBatteryPage(
+                    samples = batterySamples,
+                    insight = batteryInsight,
+                    nowMinute = batteryNow,
+                    onClear = { batteryHistory?.clear() },
+                )
+
+                SettingsDestination.PHONE -> SettingsPhonePage(phoneState, phoneActions)
+
+                SettingsDestination.APP_PROFILES -> SettingsAppProfilesPage(
+                    profiles = appProfiles,
+                    active = activeAppProfile,
+                    usageAccess = usageAccess,
+                    onRequestUsageAccess = requestUsageAccess,
+                    onAdd = {
+                        appQuery = ""
+                        nav = nav.push(SettingsDestination.APP_PICKER)
+                    },
+                    onOpen = {
+                        editedApp = it.packageName
+                        nav = nav.push(SettingsDestination.APP_PROFILE)
+                    },
+                )
+
+                SettingsDestination.APP_PICKER -> {
+                    item(key = "picker-load") {
+                        LaunchedEffect(Unit) {
+                            installedApps = withContext(Dispatchers.IO) { launchableApps(context) }
+                        }
+                    }
+                    SettingsAppPickerPage(
+                        apps = installedApps?.filter { app ->
+                            appProfiles.none { it.packageName == app.packageName }
+                        },
+                        query = appQuery,
+                        onQuery = { appQuery = it },
+                        onPick = { app ->
+                            viewModel.appProfiles.save(AppProfile(app.packageName, app.label))
+                            editedApp = app.packageName
+                            nav = nav.pop().push(SettingsDestination.APP_PROFILE)
+                        },
+                    )
+                }
+
+                SettingsDestination.APP_PROFILE -> {
+                    val profile = appProfiles.firstOrNull { it.packageName == editedApp }
+                    if (profile != null) {
+                        SettingsAppProfilePage(
+                            profile = profile,
+                            curves = curves.map { it.name },
+                            onChange = viewModel.appProfiles::save,
+                            onDelete = {
+                                nav = nav.pop()
+                                viewModel.appProfiles.delete(profile.packageName)
+                            },
+                        )
+                    }
+                }
+
                 SettingsDestination.MORE -> {
                     SettingsMorePage(
                         pairName = pairName?.name,
@@ -625,6 +726,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                 SettingsDestination.APPEARANCE -> SettingsAppearancePage(
                     settings = appearance,
                     onChange = viewModel::setAppearance,
+                    backup = backup,
                 )
 
                 SettingsDestination.FIRMWARE -> SettingsFirmwareProbePage(

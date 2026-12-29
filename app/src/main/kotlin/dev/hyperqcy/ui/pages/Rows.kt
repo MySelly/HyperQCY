@@ -1,5 +1,6 @@
 package dev.hyperqcy.ui.pages
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,17 +13,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDialog
 import dev.hyperqcy.designsystem.SliderPreference
 import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.designsystem.TextField
-import kotlinx.coroutines.delay
+import dev.hyperqcy.location.LastSeen
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 /** Shown when a page has no reported feature at all. */
 @Composable
@@ -266,4 +270,27 @@ internal fun PairNameEditorRow(currentName: String?, onCommit: (String) -> Unit,
             onDismiss = { show = false },
         )
     }
+}
+
+/** Where and when a headset was last connected; opens the map. */
+@Composable
+internal fun LastSeenRow(place: LastSeen, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    val time = remember(place) {
+        DateUtils.formatDateTime(
+            context,
+            place.timeMillis,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+    }
+    ArrowPreference(
+        title = "Show the last place",
+        summary = listOfNotNull(
+            place.name,
+            time,
+            "within ${place.accuracyMeters} m".takeIf { place.accuracyMeters > 0 },
+        ).joinToString(" · "),
+        icon = HqIcons.Place,
+        onClick = onOpen,
+    )
 }

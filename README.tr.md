@@ -16,7 +16,8 @@ yok, reklam yok.
 
 ## Kapsam
 
-HyperQCY yalnızca kulaklık kontrollerini içerir: yardımcı servis, sistem kancası veya hesap yoktur.
+HyperQCY kulaklık kontrollerini ve telefonun bunlara ekleyebildiklerini içerir. Hesap ya da
+sunucu yoktur: uygulamanın sakladığı her şey telefonda kalır.
 
 Kontroller, her biri yalnızca kulaklık bildirdiğinde gösterilir:
 
@@ -239,7 +240,7 @@ düğme/ANC bildirimlerini de beraberinde götürür. Bu yüzden
 bir oturum açıkken uygulama, kulaklığın adını taşıyan tek düşük önemli, sessiz bildirimli bir
 `connectedDevice` ön plan hizmeti (`ConnectionKeepAliveService`) çalıştırır. Bağlanınca başlar,
 kopan bağlantı yeniden açılırken açık kalır; bağlantı kesilince ya da yeniden bağlanma denemeleri
-bitince (ve oturumun görünüm modeliyle) durur. Yani hiçbir zaman kalıcı bir arka plan hizmeti
+bitince durur. Yani hiçbir zaman kalıcı bir arka plan hizmeti
 değildir — açık oturum yokken bildirim de hizmet de yoktur.
 
 **Kulaklık yanıt vermediğinde.** Her bağlantı denemesinin bir süre sınırı vardır; yanıt vermeyen
@@ -268,6 +269,28 @@ modu komutu yoktur). **Telefon özellikleri** altında cihaz başına yapıland�
 Otomasyon durumu kontrol uç noktasına göre anahtarlanır, yani bir T13 ve bir H3 ayrı ayarlar
 tutar. Motor oturumla birlikte yaşar ve bağlantı kesilince durur; saklanan yapılandırma bir
 sonraki bağlantı için korunur.
+
+**Bu telefonda.** Bunlar da uygulamada çalışır ve tüm kulaklıklar için ortaktır:
+
+- **Bildirim** — oturum açıkken pili ve kalan süreyi gösterir; gürültü engelleme, şeffaflık ve
+  kapalı düğmeleri vardır.
+- **Hızlı ayar kutucuğu ve widget** — kutucuk üç gürültü modu arasında geçer; widget pili gösterir
+  ve modu değiştirir. İkisi de **Bu telefonda** sayfasından eklenebilir.
+- **Kendiliğinden bağlan** — bir kulaklığı Android'e eşlikçi cihaz olarak tanıtır; kulaklık
+  telefona bağlanınca HyperQCY'yi sistem başlatır. HyperOS'te ayrıca otomatik başlatmaya izin
+  vermek ve pil kısıtlamasını kaldırmak gerekir.
+- **Arka planda bağlı kal** — uygulama son uygulamalardan kaydırılıp kapatılsa da oturumu sürdürür.
+- **Uygulama profilleri** — seçilen uygulama ekrandayken geçerli olan gürültü modu, oyun modu ve
+  ekolayzer eğrisi; sonrasında, siz değiştirmediyseniz, önceki ayarlara döner. Yalnızca sizin
+  verebileceğiniz kullanım erişimi iznini gerektirir; ekrandaki uygulamaya bakılır, kaydedilmez.
+- **Pil geçmişi** — son 24 saat, geçerli tüketime göre kalan süre ve tam şarjın her ay ne kadar
+  dayandığı; pilin yıpranması buradan görülür. Tahminler için önce bir süre dinlemek gerekir.
+- **Eğrilerim** — kendi adınızla kaydedilen en çok 50 ekolayzer eğrisi. Eğri uygulanırken
+  dönüştürülür; parametrik bir kulaklıkta kaydedilen eğri grafik ekolayzerde de çalışır.
+- **Son konumu hatırla** — varsayılan olarak kapalıdır. Kayıp kulaklığı bulmaya yardım etmek için
+  bağlantı bittiğinde telefonun bulunduğu yeri kaydeder. Yalnızca son yer tutulur; kapatmak siler.
+- **Yedek** — tüm ayarlar tek metin dosyasında: görünüm, otomasyonlar, eğriler ve uygulama
+  profilleri. Pil geçmişi ve son konum yedeğe girmez.
 
 **Yazılım taraması.** **Cihaz → Yazılım taraması** salt okunur bir tanılamadır: komut kimliği
 başına bir durum okuması gönderir (JieLi RCSP'de `FE 01 <id>`, yoksa A001 okuma isteği), istek ve

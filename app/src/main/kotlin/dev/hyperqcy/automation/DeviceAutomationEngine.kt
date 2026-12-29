@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.hyperqcy.MainActivity
 import dev.hyperqcy.R
+import dev.hyperqcy.appText
 import dev.hyperqcy.bluetooth.QcySession
 import dev.hyperqcy.protocol.BatteryStatus
 import dev.hyperqcy.protocol.ClassicEqualizer
@@ -59,6 +60,10 @@ class DeviceAutomationEngine(
     private val _state = MutableStateFlow(DeviceAutomation())
     val state: StateFlow<DeviceAutomation> = _state.asStateFlow()
 
+    /** True once everything that is applied on connect has been written to the headset. */
+    private val _settled = MutableStateFlow(false)
+    val settled: StateFlow<Boolean> = _settled.asStateFlow()
+
     private var address: String? = null
     private var deviceName = "QCY headset"
     private var loopJob: Job? = null
@@ -101,6 +106,7 @@ class DeviceAutomationEngine(
             while (isActive) {
                 val current = _state.value
                 applySchedule(current)
+                _settled.value = true
                 if (checkSleepTimer(current)) return@launch
                 delay(TICK_MS)
             }
@@ -114,6 +120,13 @@ class DeviceAutomationEngine(
         batteryJob?.cancel()
         batteryJob = null
         idleSince = null
+        lastInsideSchedule = null
+        _settled.value = false
+    }
+
+    /** Re-reads the attached device's settings after the store changed underneath. */
+    fun reload() {
+        address?.let { _state.value = store.load(it) }
         lastInsideSchedule = null
     }
 
@@ -228,8 +241,10 @@ class DeviceAutomationEngine(
         if (now - since < minutes * 60_000L) return false
 
         notify(
-            title = "Headset disconnected",
-            text = "$deviceName was idle for $minutes minutes — the sleep timer closed it.",
+            title = appContext.appText("Headset disconnected"),
+            text = appContext.appText(
+                "The headset was idle for $minutes minutes — the sleep timer closed it.",
+            ),
         )
         session.disconnect()
         detach()
@@ -252,8 +267,8 @@ class DeviceAutomationEngine(
         if (lowest > threshold || lowAlertShown) return
         lowAlertShown = true
         notify(
-            title = "$deviceName: low battery",
-            text = "Battery at $lowest%. Charge the headset soon.",
+            title = "$deviceName: ${appContext.appText("low battery")}",
+            text = appContext.appText("Battery at $lowest%. Charge the headset soon."),
         )
     }
 
@@ -285,14 +300,15 @@ class DeviceAutomationEngine(
 
     private fun createChannel() {
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        // Creating a channel that exists only updates its name and description, which is how
+        // they follow a change of the app's language.
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Headset automation",
+                appContext.appText("Headset automation"),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Sleep timer and low-battery alerts from HyperQCY"
+                description = appContext.appText("Sleep timer and low-battery alerts from HyperQCY")
             },
         )
     }

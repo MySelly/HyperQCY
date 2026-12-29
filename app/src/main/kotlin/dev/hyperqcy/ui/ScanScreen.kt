@@ -31,6 +31,8 @@ import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.IconButton
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.ambienceTint
+import dev.hyperqcy.location.LastSeen
+import dev.hyperqcy.ui.pages.LastSeenRow
 
 /**
  * The first screen: one headset, one line about what is happening, and one thing to do.
@@ -56,6 +58,8 @@ fun ScanScreen(
     onOpenAppearance: () -> Unit,
     onOpenDemo: () -> Unit,
     onOpenUsbProbe: () -> Unit,
+    lastSeen: LastSeen? = null,
+    onOpenPlace: (LastSeen) -> Unit = {},
 ) {
     val bonded = devices.filter { it.isBonded }
     val nearby = devices.filterNot { it.isBonded }
@@ -126,6 +130,12 @@ fun ScanScreen(
         if (nearby.isNotEmpty()) {
             SettingsGroup(key = "nearby", title = "Available devices") {
                 for (device in nearby) DeviceRow(device, devices, busy, onConnect)
+            }
+        }
+
+        if (lastSeen != null) {
+            SettingsGroup(key = "last-seen", title = "Lost headset") {
+                LastSeenRow(lastSeen, onOpen = { onOpenPlace(lastSeen) })
             }
         }
 

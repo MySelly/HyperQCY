@@ -107,6 +107,24 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
             onClick = { actions.onOpen(SettingsDestination.AUTOMATION) },
         )
         ArrowPreference(
+            title = "App profiles",
+            summary = "Headset settings that follow the open app",
+            icon = HqIcons.Apps,
+            onClick = { actions.onOpen(SettingsDestination.APP_PROFILES) },
+        )
+        ArrowPreference(
+            title = "On this phone",
+            summary = "Connection, quick tile, widget, last place",
+            icon = HqIcons.Widget,
+            onClick = { actions.onOpen(SettingsDestination.PHONE) },
+        )
+        ArrowPreference(
+            title = "Battery history",
+            summary = "Time left and how a charge holds up",
+            icon = HqIcons.Battery,
+            onClick = { actions.onOpen(SettingsDestination.BATTERY) },
+        )
+        ArrowPreference(
             title = "Appearance",
             icon = HqIcons.Palette,
             onClick = { actions.onOpen(SettingsDestination.APPEARANCE) },

@@ -71,6 +71,7 @@ import kotlin.math.roundToInt
 fun LazyListScope.SettingsAppearancePage(
     settings: AppearanceSettings,
     onChange: (AppearanceSettings) -> Unit,
+    backup: BackupActions? = null,
 ) {
     item(key = "appearance-preview") {
         AppearancePreview()
@@ -253,6 +254,8 @@ fun LazyListScope.SettingsAppearancePage(
     SettingsGroup(key = "appearance-manage", title = "Manage") {
         AppearanceManageRows(settings = settings, onChange = onChange)
     }
+
+    if (backup != null) BackupGroup(backup)
 }
 
 // ---------------------------------------------------------------------------

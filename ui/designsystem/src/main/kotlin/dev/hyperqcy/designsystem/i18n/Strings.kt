@@ -98,6 +98,7 @@ private val TurkishPhrases: Map<String, String> = mapOf(
     "Restores *" to "Geri yüklenir: *",
     "Currently Using: *" to "Kullanılan: *",
     "* dB preamp" to "* dB ön kazanç",
+    "About * left" to "Yaklaşık * kaldı",
     "Access granted for *" to "* için erişim verildi",
 )
 
@@ -1019,4 +1020,129 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "connection failed" to "Bağlantı kurulamadı",
     "connect failed" to "Bağlantı kurulamadı",
     "connectGatt rejected" to "Telefon bağlantı isteğini reddetti",
+    // --- battery history ---
+    "Battery history" to "Pil geçmişi",
+    "Time left and how a charge holds up" to "Kalan süre ve şarjın dayanma süresi",
+    "Estimate" to "Tahmin",
+    "Time left" to "Kalan süre",
+    "Full charge lasts" to "Tam şarj süresi",
+    "Not known yet" to "Henüz bilinmiyor",
+    "The estimate needs half an hour of listening." to "Tahmin için yarım saatlik kullanım gerekir.",
+    "Last 24 hours" to "Son 24 saat",
+    "Levels appear here while the headset is connected." to
+        "Kulaklık bağlıyken pil düzeyleri burada görünür.",
+    "Full charge by month" to "Aylara göre tam şarj süresi",
+    "A month appears here after two hours of listening." to
+        "İki saatlik kullanımdan sonra o ay burada görünür.",
+    "Clear battery history" to "Pil geçmişini temizle",
+    "Forgets every level recorded for this headset" to "Bu kulaklık için kaydedilen tüm düzeyleri siler",
+    "Clear battery history?" to "Pil geçmişi temizlensin mi?",
+    "The estimate and the months start from nothing again." to "Tahmin ve aylık süreler sıfırdan başlar.",
+    "Clear" to "Temizle",
+    "Emptier earbud" to "Pili daha az olan kulaklık",
+    "Now" to "Şimdi",
+    "A charge lasts #% shorter than in the first month" to "Şarj, ilk aya göre %# daha kısa dayanıyor",
+    "A charge lasts #% longer than in the first month" to "Şarj, ilk aya göre %# daha uzun dayanıyor",
+    "A charge lasts as long as in the first month" to "Şarj, ilk aydaki kadar dayanıyor",
+    "Battery at #%" to "Pil %#",
+    "#%" to "%#",
+    "# h # min" to "# sa # dk",
+    "# h" to "# sa",
+    "Less than # min left" to "# dakikadan az kaldı",
+    // --- app profiles ---
+    "App profiles" to "Uygulama profilleri",
+    "App profile" to "Uygulama profili",
+    "Choose an app" to "Uygulama seçin",
+    "Headset settings that follow the open app" to "Açık uygulamaya göre değişen kulaklık ayarları",
+    "Allow usage access" to "Kullanım erişimine izin verin",
+    "Without it HyperQCY cannot see which app is open, and profiles do nothing" to
+        "İzin olmadan HyperQCY hangi uygulamanın açık olduğunu göremez ve profiller çalışmaz",
+    "Apps" to "Uygulamalar",
+    "Active" to "Etkin",
+    "Add an app" to "Uygulama ekle",
+    "While one of these apps is on screen, the headset uses its settings. The app names stay on this phone." to
+        "Bu uygulamalardan biri ekrandayken kulaklık onun ayarlarını kullanır. Uygulama adları bu telefonda kalır.",
+    "Game mode on" to "Oyun modu açık",
+    "Game mode off" to "Oyun modu kapalı",
+    "Changes nothing yet" to "Henüz bir şey değiştirmiyor",
+    "Reading the installed apps…" to "Yüklü uygulamalar okunuyor…",
+    "No app with that name" to "Bu adda bir uygulama yok",
+    "While this app is open" to "Bu uygulama açıkken",
+    "Leave as it is" to "Olduğu gibi bırak",
+    "Noise control" to "Gürültü kontrolü",
+    "This curve was deleted" to "Bu eğri silinmiş",
+    "Save a curve on the sound page to choose it here" to "Burada seçmek için ses sayfasında bir eğri kaydedin",
+    "Afterwards" to "Sonrasında",
+    "Go back when the app is left" to "Uygulamadan çıkınca geri dön",
+    "Puts back the settings from before" to "Önceki ayarları geri yükler",
+    "Delete this profile" to "Bu profili sil",
+    "The headset stops reacting to this app" to "Kulaklık artık bu uygulamaya göre değişmez",
+    "The app itself stays as it is." to "Uygulamanın kendisine dokunulmaz.",
+    // --- on this phone ---
+    "On this phone" to "Bu telefonda",
+    "Connection, quick tile, widget, last place" to "Bağlantı, hızlı ayar kutucuğu, widget, son konum",
+    "Stay connected in the background" to "Arka planda bağlı kal",
+    "Keeps the notification, automation and app profiles working after the app is closed" to
+        "Uygulama kapandıktan sonra da bildirim, otomasyon ve uygulama profilleri çalışır",
+    "Connect by itself" to "Kendiliğinden bağlan",
+    "The phone starts HyperQCY when the headset is switched on" to
+        "Kulaklık açılınca telefon HyperQCY'yi başlatır",
+    "HyperOS also needs autostart and no battery limit for HyperQCY, otherwise it closes the app in the background." to
+        "HyperOS'te HyperQCY için otomatik başlatmayı açmanız ve pil kısıtlamasını kaldırmanız da gerekir; yoksa sistem uygulamayı arka planda kapatır.",
+    "Shortcuts" to "Kısayollar",
+    "Add the Quick Settings tile" to "Hızlı ayar kutucuğunu ekle",
+    "Changes the noise mode from the notification shade" to "Gürültü modunu bildirim panelinden değiştirir",
+    "Add the home screen widget" to "Ana ekran widget'ını ekle",
+    "Battery and noise mode" to "Pil ve gürültü modu",
+    "Lost headset" to "Kayıp kulaklık",
+    "Remember the last place" to "Son konumu hatırla",
+    "Saves where the phone was when the connection ended. It stays on this phone." to
+        "Bağlantı koptuğunda telefonun bulunduğu yeri kaydeder. Bu bilgi telefondan çıkmaz.",
+    "Allow location all the time" to "Konuma her zaman izin verin",
+    "Without it the place is only saved while the app is open" to
+        "İzin olmadan konum yalnızca uygulama açıkken kaydedilir",
+    "Show the last place" to "Son konumu göster",
+    "within # m" to "# m doğrulukla",
+    "Without location access the place cannot be saved" to "Konum izni olmadan yer kaydedilemez",
+    "Choose \"Allow all the time\" on the app's location permission page" to
+        "Uygulamanın konum izni sayfasında \"Her zaman izin ver\" seçeneğini seçin",
+    "The phone did not link the headset. Keep it switched on and near." to
+        "Telefon kulaklığı bağlayamadı. Kulaklığı açık ve yakında tutun.",
+    "Add the tile from the edit view of Quick Settings" to
+        "Kutucuğu Hızlı Ayarlar'ın düzenleme ekranından ekleyin",
+    "Add the widget from the widget list of your home screen" to
+        "Widget'ı ana ekranınızın widget listesinden ekleyin",
+    "No map app on this phone" to "Bu telefonda harita uygulaması yok",
+    // --- saved curves ---
+    "My curves" to "Eğrilerim",
+    "Save the current curve" to "Geçerli eğriyi kaydet",
+    "Keep it under a name of your own" to "Kendi verdiğiniz bir adla saklar",
+    "A curve of this name is replaced" to "Bu addaki eğrinin yerine geçer",
+    "Replace" to "Değiştir",
+    // --- backup ---
+    "Backup" to "Yedek",
+    "Save a backup" to "Yedek kaydet",
+    "Appearance, automation, app profiles, curves and saved equalisers" to
+        "Görünüm, otomasyon, uygulama profilleri, eğriler ve kayıtlı ekolayzerler",
+    "Restore a backup" to "Yedeği geri yükle",
+    "Replaces this app's settings with those in a file" to
+        "Bu uygulamanın ayarlarını dosyadakilerle değiştirir",
+    "Restore this backup?" to "Bu yedek geri yüklensin mi?",
+    "The app's present settings are replaced. The headset's own settings are not touched." to
+        "Uygulamanın geçerli ayarlarının yerine yedektekiler gelir. Kulaklığın kendi ayarlarına dokunulmaz.",
+    "Restore" to "Geri yükle",
+    "Backup saved" to "Yedek kaydedildi",
+    "The file could not be written" to "Dosya yazılamadı",
+    "Backup restored" to "Yedek geri yüklendi",
+    "This file is not a HyperQCY backup" to "Bu dosya bir HyperQCY yedeği değil",
+    "No app for files on this phone" to "Bu telefonda dosya uygulaması yok",
+    // --- notification, tile and widget ---
+    "The headset was idle for # minutes — the sleep timer closed it." to
+        "Kulaklık # dakika boşta kaldı, uyku zamanlayıcısı bağlantıyı kapattı.",
+    "low battery" to "pil düşük",
+    "Battery at #%. Charge the headset soon." to "Pil %#. Kulaklığı yakında şarj edin.",
+    "Case #%" to "Kutu %#",
+    "Battery #%" to "Pil %#",
+    "The headset could not be reached." to "Kulaklığa ulaşılamadı.",
+    "Not connected" to "Bağlı değil",
 )

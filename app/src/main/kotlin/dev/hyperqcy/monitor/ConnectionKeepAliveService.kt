@@ -7,12 +7,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.hyperqcy.MainActivity
 import dev.hyperqcy.R
+import dev.hyperqcy.appText
+import dev.hyperqcy.protocol.NoiseMode
 
 /**
  * Keeps the process resident while a headset session is open.
@@ -24,8 +25,8 @@ import dev.hyperqcy.R
  * session and stopped with it, automatic reconnects included — never left running as a
  * background daemon.
  *
- * The notification is deliberately quiet: low importance, no sound or badge, one line naming the
- * headset. The service itself owns no Bluetooth state; [dev.hyperqcy.bluetooth.QcySession] keeps
+ * The notification is quiet (low importance, no sound or badge) but useful: it shows the battery
+ * and switches the noise mode. The service itself owns no Bluetooth state; [dev.hyperqcy.bluetooth.QcySession] keeps
  * the session in the application process, and this service only tells Android that the process is
  * doing user-visible connected-device work.
  */
@@ -38,6 +39,84 @@ class ConnectionKeepAliveService : Service() {
 
         private const val CHANNEL_ID = "connection_keep_alive"
         private const val NOTIFICATION_ID = 0x4851
+
+        /** Set while the service shows its notification. Read and written on the main thread. */
+        private var shown: String? = null
+
+        /**
+         * Redraws the notification from the current [HeadsetSnapshot] while it is shown. Never
+         * starts the service: Android may refuse that while the app is in the background.
+         */
+        fun refresh(context: Context) {
+            val name = shown ?: return
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            runCatching {
+                createChannel(context)
+                manager.notify(NOTIFICATION_ID, notification(context, name))
+            }
+        }
+
+        private fun notification(context: Context, deviceName: String): Notification {
+            val snapshot = HeadsetSurfaces.current(context)
+            val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val battery = snapshot.batteryLine().takeIf { snapshot.connected }
+            val text = listOfNotNull(
+                battery ?: "Keeping the headset connection open",
+                snapshot.remainingMinutes?.let(::remainingText),
+            ).joinToString(" · ")
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_headset)
+                .setContentTitle(snapshot.name ?: deviceName)
+                .setContentText(context.appText(text))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            snapshot.noiseMode?.let { mode ->
+                builder.setSubText(context.appText(noiseModeLabel(mode)))
+                NOISE_ACTIONS.forEach { (action, label) ->
+                    builder.addAction(
+                        0,
+                        context.appText(label),
+                        HeadsetActionReceiver.noiseMode(context, action),
+                    )
+                }
+            }
+            return builder.build()
+        }
+
+        /** Creating it again only updates the texts, so they follow the app's language. */
+        private fun createChannel(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.appText("Headset connection"),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description =
+                        context.appText("Shown while HyperQCY keeps a headset session open")
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                },
+            )
+        }
+
+        private val NOISE_ACTIONS = listOf(
+            NoiseMode.ANC to "ANC",
+            NoiseMode.TRANSPARENCY to "Transparency",
+            NoiseMode.OFF to "Off",
+        )
 
         /** Starts (or refreshes) the keep-alive notification for [deviceName]. */
         fun start(context: Context, deviceName: String) {
@@ -64,53 +143,17 @@ class ConnectionKeepAliveService : Service() {
         }
         val name = intent?.getStringExtra(EXTRA_NAME)?.takeIf { it.isNotBlank() }
             ?: "QCY headset"
-        createChannel()
-        startForeground(NOTIFICATION_ID, notification(name))
+        createChannel(this)
+        startForeground(NOTIFICATION_ID, notification(this, name))
+        shown = name
         // A sticky restart would revive the process without a session, so there is nothing to
         // keep alive until the user (or the ACL receiver) opens one again.
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        shown = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
-    }
-
-    private fun notification(deviceName: String): Notification {
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_headset)
-            .setContentTitle(deviceName)
-            .setContentText("Keeping the headset connection open")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
-    }
-
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Headset connection",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Shown while HyperQCY keeps a headset session open"
-                setShowBadge(false)
-                enableVibration(false)
-                setSound(null, null)
-            },
-        )
     }
 }
