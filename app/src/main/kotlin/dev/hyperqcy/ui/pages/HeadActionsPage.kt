@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.FeatureEmblem
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
 import dev.hyperqcy.designsystem.SwitchPreference
@@ -44,6 +45,7 @@ fun LazyListScope.SettingsHeadActionsPage(
         return
     }
 
+    item(key = "head-actions-emblem") { FeatureEmblem(HqIcons.Nod, on = enabled != false) }
     SettingsGroup(key = "head-actions-master") {
         HeadActionsMasterRow(enabled = enabled, onEnabled = onEnabled)
     }

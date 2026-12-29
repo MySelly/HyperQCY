@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.FeatureEmblem
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
@@ -30,6 +31,7 @@ fun LazyListScope.SettingsTouchPage(
     onTouchEnabled: (Boolean) -> Unit = {},
 ) {
     if (touchEnabled != null) {
+        item(key = "touch-emblem") { FeatureEmblem(HqIcons.Touch, on = touchEnabled) }
         SettingsGroup(key = "touch-enable") {
             SwitchPreference(
                 title = "Touch controls",

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zeroui.kit.motion.LocalReducedMotion
@@ -344,6 +345,42 @@ fun HeadsetIllustration(shape: HeadsetShape, ambience: Ambience, modifier: Modif
         )
         drawWaves(wave, center, half, unit, look, phase.value)
         drawHeadset(shape, center, unit, look)
+    }
+}
+
+/**
+ * The top of a page about one feature: its [icon], lit and with sound around it while the feature is
+ * [on], dark and still while it is off. Decorative; the switch below says the same in words.
+ */
+@Composable
+fun FeatureEmblem(icon: ImageVector, on: Boolean, modifier: Modifier = Modifier) {
+    val look = headsetLook(if (on) Ambience.Quiet else Ambience.Neutral)
+    val phase = if (on) rememberWavePhase() else remember { mutableFloatStateOf(0.18f) }
+    val lit by animateFloatAsState(if (on) 1f else 0f, tween(600), label = "emblem")
+    val wave = remember { Path() }
+    val fill = cardFill
+    val rim = ZeroTheme.colors.content.copy(alpha = 0.10f)
+    Box(modifier.fillMaxWidth().height(148.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = 44.dp.toPx()
+            val glow = size.height * 0.62f
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(look.tint.copy(alpha = 0.08f + 0.22f * lit), Color.Transparent),
+                    center,
+                    glow,
+                ),
+                glow,
+                center,
+            )
+            // The waves are drawn for the headset's cups, which hang below its middle.
+            drawWaves(wave, center - Offset(0f, 22f * 0.8.dp.toPx()), radius + 8.dp.toPx(), 0.8.dp.toPx(), look, phase.value)
+            drawCircle(fill, radius, center)
+            drawCircle(look.tint.copy(alpha = 0.18f * lit), radius, center)
+            drawCircle(lerp(rim, look.tint, lit), radius, center, style = Stroke(1.5.dp.toPx()))
+        }
+        HqIcon(icon, tint = look.tint, size = 38.dp)
     }
 }
 

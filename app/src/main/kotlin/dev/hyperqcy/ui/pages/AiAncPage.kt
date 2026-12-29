@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
+import dev.hyperqcy.designsystem.FeatureEmblem
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
@@ -68,6 +69,9 @@ fun LazyListScope.SettingsAiAncPage(
     // The preview session emits no rows, so it rides inside whichever card is
     // actually on screen — never as its own empty card.
     if (state != null) {
+        item(key = "aianc-emblem") {
+            FeatureEmblem(HqIcons.Spark, on = state.status != AiAncState.STATUS_DISABLED)
+        }
         SettingsGroup(key = "aianc-status", title = "Status") {
             AiAncPreviewSession(onEnterPreview, onExitPreview, onRefresh)
             val enabled = state.status != AiAncState.STATUS_DISABLED

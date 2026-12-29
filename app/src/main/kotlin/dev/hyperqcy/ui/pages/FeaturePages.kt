@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.hyperqcy.designsystem.ActionButton
 import dev.hyperqcy.designsystem.ChoiceChips
+import dev.hyperqcy.designsystem.FeatureEmblem
 import dev.hyperqcy.designsystem.HqCardInset
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.Note
@@ -33,6 +34,7 @@ fun LazyListScope.SettingsWearPage(
         return
     }
 
+    item(key = "wear-emblem") { FeatureEmblem(HqIcons.Wear, on = wear.enabled) }
     SettingsGroup(key = "wear-main") {
         SwitchPreference(
             title = "Auto play / pause",
@@ -82,6 +84,7 @@ fun LazyListScope.SettingsInEarPage(
         return
     }
 
+    item(key = "inear-emblem") { FeatureEmblem(HqIcons.Headset, on = enabled != false) }
     SettingsGroup(key = "inear-main") {
         if (enabled != null) {
             SwitchPreference(
@@ -119,6 +122,9 @@ fun LazyListScope.SettingsGamePage(
     onGameConfig: (Boolean, Boolean) -> Unit,
     deviceName: String? = null,
 ) {
+    (gameConfig?.enabled ?: gameMode)?.let { on ->
+        item(key = "game-emblem") { FeatureEmblem(HqIcons.Game, on = on) }
+    }
     if (gameConfig != null) {
         val soundEffect = isH3S(deviceName)
         SettingsGroup(key = "game-main") {
@@ -165,6 +171,7 @@ fun LazyListScope.SettingsSleepPage(
         PageItem(key = "sleep-empty") { NotReportedRow() }
         return
     }
+    item(key = "sleep-emblem") { FeatureEmblem(HqIcons.Moon, on = sleepMode) }
     SettingsGroup(key = "sleep-main") {
         SwitchPreference(
             title = "Sleep mode",
@@ -244,6 +251,7 @@ fun LazyListScope.SettingsLedPage(
         return
     }
 
+    item(key = "led-emblem") { FeatureEmblem(HqIcons.Light, on = ledSwitch != false) }
     if (ledSwitch != null) {
         SettingsGroup(key = "led-main") {
             SwitchPreference(
