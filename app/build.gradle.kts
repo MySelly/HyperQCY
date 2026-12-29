@@ -36,8 +36,8 @@ android {
         applicationId = "dev.hyperqcy"
         minSdk = 35
         targetSdk = 36
-        versionCode = 7
-        versionName = "4.0"
+        versionCode = 8
+        versionName = "5.0"
     }
 
     buildFeatures {
