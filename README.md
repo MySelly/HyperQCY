@@ -287,8 +287,36 @@ the next connection.
   it is applied, so one saved on a parametric headset also works on a graphic one.
 - **Remember the last place** — off by default. Saves where the phone was when the connection
   ended, to help find a lost headset. Only the latest place is kept, and turning it off deletes it.
-- **Backup** — all settings in one text file: appearance, automations, curves and app profiles.
+- **Backup** — all settings in one text file: appearance, automations, curves, sound settings, scenes
+  and app profiles.
   The battery history and the last place are left out.
+
+**Your sound.** These live under **Sound** and change what the headset plays:
+
+- **Edit bands** — frequency, width (Q) and filter type of each parametric band, up to ten bands.
+  Only on headsets with a parametric equaliser (H3 and H3S, not the T13 ANC).
+- **Tone** — bass, vocal and treble on top of the current curve, ±6 dB. The overall level comes
+  down by as much as the loudest boost, so nothing clips.
+- **Fuller sound at low volume** — raises bass and treble a little below about 60 % of the phone's
+  volume.
+- **Curve for each mode** — a saved curve for noise cancelling, transparency and off, switched with
+  the mode while HyperQCY is connected.
+- **Compare curves** — one tap between two curves at matched loudness; the louder one is turned down.
+- **Hearing test** — plays tones from 125 Hz to 12.5 kHz and makes a curve from the quietest ones
+  you hear. It is not a medical test: it shows what you hear less of with this headset. The volume
+  and the equaliser are put back afterwards.
+
+On the H3S the app never replaces Spatial Sound by itself, because leaving it restarts the headset.
+
+**Scenes, calls and walks.**
+
+- **Scenes** — noise mode, curve, game mode and touch controls in one tap from the headset's page.
+  Sleep, Commute, Gaming and Meeting are there to start with; up to 12 can be kept. Settings the
+  connected headset does not have are passed over.
+- **During a call** — a noise mode for phone and app calls; the earlier mode returns afterwards.
+- **Follow my steps** — one mode while walking, another after a minute without steps. Off by
+  default; needs the physical activity permission. Steps are counted only while a headset is
+  connected and never leave the phone.
 
 **Firmware probe.** **Device → Firmware probe** is a read-only diagnostic: it sends one state
 read per command id (`FE 01 <id>` on JieLi RCSP, the A001 read request otherwise), records the

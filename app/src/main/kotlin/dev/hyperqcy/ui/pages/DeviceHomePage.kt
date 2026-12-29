@@ -33,7 +33,9 @@ import dev.hyperqcy.designsystem.ActionStyle
 import dev.hyperqcy.designsystem.ArrowPreference
 import dev.hyperqcy.designsystem.BatteryCell
 import dev.hyperqcy.designsystem.Card
+import dev.hyperqcy.designsystem.ChoiceChips
 import dev.hyperqcy.designsystem.DeviceHero
+import dev.hyperqcy.designsystem.HqCardInset
 import dev.hyperqcy.designsystem.HqIcon
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.ModeOption
@@ -41,8 +43,10 @@ import dev.hyperqcy.designsystem.ModeSelector
 import dev.hyperqcy.designsystem.QuickTile
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.ambienceTint
+import dev.hyperqcy.eq.isSpatialSound
 import dev.hyperqcy.protocol.BatteryStatus
 import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.scenes.Scene
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsGroup
 
@@ -67,6 +71,10 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
     }
 
     item(key = "home-tiles") { QuickTiles(state, actions) }
+
+    if (state.scenes.isNotEmpty()) {
+        SettingsGroup(key = "home-scenes", title = "Scenes") { SceneChips(state, actions) }
+    }
 
     if (state.soundSummary() != null || state.assumesNoiseAndSound) {
         item(key = "home-sound") { SoundCard(state, actions) }
@@ -105,6 +113,19 @@ internal fun LazyListScope.deviceHomeContent(state: HomeState, actions: HomeActi
             summary = state.automationSummary ?: "Sleep timer, noise schedule, alerts, profile",
             icon = HqIcons.Phone,
             onClick = { actions.onOpen(SettingsDestination.AUTOMATION) },
+        )
+        ArrowPreference(
+            title = SettingsDestination.SCENES.title,
+            summary = "Several settings at one tap",
+            icon = HqIcons.Spark,
+            onClick = { actions.onOpen(SettingsDestination.SCENES) },
+        )
+        ArrowPreference(
+            title = SettingsDestination.SITUATIONS.title,
+            summary = "Noise modes that follow calls and steps",
+            value = state.situations.summary(),
+            icon = HqIcons.Place,
+            onClick = { actions.onOpen(SettingsDestination.SITUATIONS) },
         )
         ArrowPreference(
             title = "App profiles",
@@ -357,4 +378,32 @@ private fun batteryCells(battery: BatteryStatus?): List<BatteryCell> = when {
         // real level; leaving the cell out beats showing a permanent 0 %.
         if (battery.hasCase) add(BatteryCell("Case", battery.casePercent, battery.caseCharging))
     }
+}
+
+/** The scenes in one row of chips; the one that is set now is marked. */
+@Composable
+private fun SceneChips(state: HomeState, actions: HomeActions) {
+    val game = state.gameConfig?.enabled ?: state.gameMode
+    var pending by remember { mutableStateOf<Scene?>(null) }
+    fun conflictOf(scene: Scene) =
+        sceneConflict(scene, state.deviceName, game, state.equalizer.isSpatialSound(state.deviceName))
+    ChoiceChips(
+        options = state.scenes.map { it.name },
+        selectedIndex = state.scenes.indexOfFirst { it.matches(state.noiseMode, game, state.touchControls) },
+        onSelect = {
+            val scene = state.scenes[it]
+            if (conflictOf(scene) == null) actions.onScene(scene) else pending = scene
+        },
+        modifier = Modifier.padding(horizontal = HqCardInset, vertical = 14.dp),
+    )
+    ConflictDialog(
+        show = pending != null,
+        title = pending?.name.orEmpty(),
+        conflict = pending?.let(::conflictOf),
+        onConfirm = {
+            pending?.let(actions.onScene)
+            pending = null
+        },
+        onDismiss = { pending = null },
+    )
 }

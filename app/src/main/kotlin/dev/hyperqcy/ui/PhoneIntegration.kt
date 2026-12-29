@@ -160,6 +160,46 @@ private fun addNoiseTile(context: Context, onUnsupported: () -> Unit) {
     }.onFailure { onUnsupported() }
 }
 
+/** Whether steps may be counted, and the way to ask for it. */
+class StepPermission(val granted: Boolean, val request: (onGranted: () -> Unit) -> Unit)
+
+@Composable
+fun rememberStepPermission(viewModel: MainViewModel): StepPermission {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(viewModel.maySeeSteps) }
+    var whenGranted by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // It can be taken away or given in the system settings while the app is in the background.
+    LifecycleResumeEffect(viewModel) {
+        if (viewModel.maySeeSteps != granted) {
+            granted = viewModel.maySeeSteps
+            viewModel.onStepPermissionChanged()
+        }
+        onPauseOrDispose { }
+    }
+    val dialog = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        granted = allowed
+        viewModel.onStepPermissionChanged()
+        if (allowed) {
+            whenGranted?.invoke()
+        } else {
+            Toast.makeText(
+                context,
+                context.appText("Allow \"Physical activity\" for HyperQCY in the phone's settings to count steps"),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        whenGranted = null
+    }
+    return StepPermission(granted) { onGranted ->
+        if (viewModel.maySeeSteps) {
+            onGranted()
+        } else {
+            whenGranted = onGranted
+            dialog.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+    }
+}
+
 /** Shows [place] in the user's map app. */
 fun openPlace(context: Context, place: LastSeen) {
     runCatching { context.startActivity(place.mapIntent()) }.onFailure {

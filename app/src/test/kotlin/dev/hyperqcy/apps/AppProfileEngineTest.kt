@@ -47,6 +47,10 @@ class AppProfileEngineTest {
             writes += "restore $saved"
             eq = saved
         }
+
+        override suspend fun keepCurve() {
+            writes += "keep $eq"
+        }
     }
 
     private val headset = FakeHeadset()
@@ -122,7 +126,8 @@ class AppProfileEngineTest {
         engine.open("game")
         headset.writes.clear()
         engine.open(HOME)
-        assertEquals(emptyList<String>(), headset.writes)
+        // Nothing is sent; the curve only becomes the user's own.
+        assertEquals(listOf("keep Bass"), headset.writes)
         engine.open("call")
         engine.open(HOME)
         assertEquals(NoiseMode.ANC, headset.noise)

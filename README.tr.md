@@ -289,8 +289,38 @@ sonraki bağlantı için korunur.
   dönüştürülür; parametrik bir kulaklıkta kaydedilen eğri grafik ekolayzerde de çalışır.
 - **Son konumu hatırla** — varsayılan olarak kapalıdır. Kayıp kulaklığı bulmaya yardım etmek için
   bağlantı bittiğinde telefonun bulunduğu yeri kaydeder. Yalnızca son yer tutulur; kapatmak siler.
-- **Yedek** — tüm ayarlar tek metin dosyasında: görünüm, otomasyonlar, eğriler ve uygulama
-  profilleri. Pil geçmişi ve son konum yedeğe girmez.
+- **Yedek** — tüm ayarlar tek metin dosyasında: görünüm, otomasyonlar, eğriler, ses ayarları, sahneler ve
+  uygulama profilleri. Pil geçmişi ve son konum yedeğe girmez.
+
+**Sesiniz.** Bunlar **Ses** sayfasındadır ve kulaklığın çaldığı sesi değiştirir:
+
+- **Bantları düzenle** — her parametrik bandın frekansı, genişliği (Q) ve filtre türü, en çok on
+  bant. Yalnızca parametrik ekolayzeri olan kulaklıklarda (H3 ve H3S; T13 ANC'de yoktur).
+- **Ton** — geçerli eğrinin üstüne bas, vokal ve tiz, ±6 dB. Genel düzey en yüksek artış kadar
+  iner, böylece ses bozulmaz.
+- **Kısık seste daha dolgun ses** — telefonun sesi yaklaşık %60'ın altındayken bası ve tizi biraz
+  yükseltir.
+- **Her mod için eğri** — gürültü engelleme, şeffaflık ve kapalı için kayıtlı birer eğri; HyperQCY
+  bağlıyken modla birlikte değişir.
+- **Eğrileri karşılaştır** — eşit yükseklikteki iki eğri arasında tek dokunuşla geçiş; yüksek
+  olanın sesi kısılır.
+- **İşitme testi** — 125 Hz ile 12,5 kHz arasında tonlar çalar ve duyduğunuz en kısık tonlardan bir
+  eğri çıkarır. Tıbbi bir test değildir; bu kulaklıkla hangi sesleri daha az duyduğunuzu gösterir.
+  Bitince ses düzeyi ve ekolayzer eski hâline döner.
+
+H3S'te uygulama Uzamsal Ses'in yerine kendiliğinden başka eğri yazmaz, çünkü ondan çıkmak kulaklığı
+yeniden başlatır.
+
+**Sahneler, aramalar ve yürüyüş.**
+
+- **Sahneler** — gürültü modu, eğri, oyun modu ve dokunma kontrolleri, kulaklığın sayfasından tek
+  dokunuşla. Uyku, Yolculuk, Oyun ve Toplantı hazır gelir; en çok 12 sahne tutulur. Bağlı kulaklıkta
+  olmayan ayarlar atlanır.
+- **Arama sırasında** — telefon ve uygulama aramaları için bir gürültü modu; arama bitince önceki
+  mod geri gelir.
+- **Adımlarımı izle** — yürürken bir mod, bir dakika adımsız geçince başka bir mod. Varsayılan
+  olarak kapalıdır; fiziksel etkinlik izni gerekir. Adımlar yalnızca kulaklık bağlıyken sayılır ve
+  telefondan çıkmaz.
 
 **Yazılım taraması.** **Cihaz → Yazılım taraması** salt okunur bir tanılamadır: komut kimliği
 başına bir durum okuması gönderir (JieLi RCSP'de `FE 01 <id>`, yoksa A001 okuma isteği), istek ve

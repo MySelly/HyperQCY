@@ -99,6 +99,9 @@ private val TurkishPhrases: Map<String, String> = mapOf(
     "Currently Using: *" to "Kullanılan: *",
     "* dB preamp" to "* dB ön kazanç",
     "About * left" to "Yaklaşık * kaldı",
+    "Not heard at the loudest test level: *" to "En yüksek test düzeyinde duyulmayanlar: *",
+    "The loudest note is * dB above full level. Lowers the master gain by as much" to
+        "En yüksek ses tam düzeyin * dB üstünde. Ana kazancı o kadar düşürür",
     "Access granted for *" to "* için erişim verildi",
 )
 
@@ -1145,4 +1148,139 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "Battery #%" to "Pil %#",
     "The headset could not be reached." to "Kulaklığa ulaşılamadı.",
     "Not connected" to "Bağlı değil",
+    "Edit bands" to "Bantları düzenle",
+    "Compare curves" to "Eğrileri karşılaştır",
+    "Hearing test" to "İşitme testi",
+    "Curve for each mode" to "Her mod için eğri",
+    "Scenes" to "Sahneler",
+    "Calls and walks" to "Aramalar ve yürüyüş",
+    // --- scenes ---
+    "Several settings at one tap" to "Tek dokunuşla birkaç ayar",
+    "Noise modes that follow calls and steps" to "Aramalara ve adımlara uyan gürültü modları",
+    "Leaving Spatial Sound restarts the headset." to "Uzamsal Ses'ten çıkmak kulaklığı yeniden başlatır.",
+    "Touch on" to "Dokunma açık",
+    "Touch off" to "Dokunma kapalı",
+    "My scenes" to "Sahnelerim",
+    "Add a scene" to "Sahne ekle",
+    "Delete one first; there is room for #" to "Önce birini silin; en çok # sahne saklanabilir",
+    "A scene changes several settings at one tap. The scenes are on the headset's home page." to
+        "Sahne, tek dokunuşla birkaç ayarı birden değiştirir. Sahneler kulaklığın ana sayfasındadır.",
+    "Edit scene" to "Sahneyi düzenle",
+    "This scene" to "Bu sahne",
+    "Noise control off" to "Gürültü kontrolü kapalı",
+    "This scene sets" to "Bu sahnenin ayarladıkları",
+    "Noise cancelling scene" to "Gürültü engelleme sahnesi",
+    "This headset does not have it" to "Bu kulaklıkta yok",
+    "What the connected headset does not have is passed over." to "Bağlı kulaklıkta olmayan ayarlar atlanır.",
+    "Delete this scene" to "Bu sahneyi sil",
+    "The headset stays as it is now" to "Kulaklık şimdiki gibi kalır",
+    "There is a scene of this name already" to "Bu adda bir sahne zaten var",
+    "Sleep" to "Uyku",
+    "Gaming" to "Oyun",
+    "Meeting" to "Toplantı",
+    // --- calls and walks ---
+    "Calls" to "Aramalar",
+    "During a call" to "Arama sırasında",
+    "The mode from before comes back when the call ends" to "Arama bitince önceki mod geri gelir",
+    "Works for phone calls and for calls in apps such as WhatsApp or Teams." to
+        "Telefon aramalarında ve WhatsApp ya da Teams gibi uygulamalardaki aramalarda çalışır.",
+    "Walking" to "Yürüyüş",
+    "Follow my steps" to "Adımlarımı izle",
+    "Changes the mode when you walk and when you stop" to "Yürüdüğünüzde ve durduğunuzda modu değiştirir",
+    "This phone has no step sensor" to "Bu telefonda adım sensörü yok",
+    "While walking" to "Yürürken",
+    "After stopping" to "Durunca",
+    "The mode from before" to "Önceki mod",
+    "The mode changes after about ten steps, and again after a minute without any. A mode you choose yourself on the way stays when the walk ends. Steps are only counted while the headset is connected and never leave the phone." to
+        "Mod yaklaşık on adım sonra, adımsız geçen bir dakikanın ardından da yeniden değişir. Yolda kendiniz bir mod seçerseniz yürüyüş bitince o mod kalır. Adımlar yalnızca kulaklık bağlıyken sayılır ve telefondan dışarı çıkmaz.",
+    "Allow \"Physical activity\" for HyperQCY in the phone's settings to count steps" to
+        "Adımların sayılması için telefon ayarlarında HyperQCY'ye \"Fiziksel aktivite\" izni verin",
+    // --- sound ---
+    "Tone" to "Ton",
+    "Vocals" to "Vokal",
+    "Treble" to "Tiz",
+    "Added to the curve above. The level drops by as much as the loudest note gains, so nothing distorts." to
+        "Yukarıdaki eğriye eklenir. En yüksek ses ne kadar artarsa genel düzey o kadar iner, böylece ses bozulmaz.",
+    "Fuller sound at low volume" to "Kısık seste daha dolgun ses",
+    "Raises bass and treble a little when the phone's volume is low" to
+        "Telefonun sesi kısıkken bası ve tizi biraz yükseltir",
+    "Find your sound" to "Sesinizi bulun",
+    "Switch between two curves at one tap, equally loud" to "Eşit yükseklikteki iki eğri arasında tek dokunuşla geçin",
+    "Makes a curve from the quietest tones you hear" to "Duyduğunuz en kısık tonlardan bir eğri çıkarır",
+    "A curve of its own for noise cancelling, transparency and off" to
+        "Gürültü engelleme, şeffaflık ve kapalı için ayrı birer eğri",
+    "Frequency, width and filter of every band" to "Her bandın frekansı, genişliği ve filtresi",
+    // --- band editor ---
+    "Bell" to "Çan",
+    "Low shelf" to "Alçak raf",
+    "High shelf" to "Yüksek raf",
+    "Low pass" to "Alçak geçiren",
+    "High pass" to "Yüksek geçiren",
+    "This preset does not say which bands it has. Choose another one on the sound page." to
+        "Bu hazır ayar bantlarını bildirmiyor. Ses sayfasından başka birini seçin.",
+    "Changing a band makes this your own curve" to "Bir bandı değiştirince bu sizin eğriniz olur",
+    "Prevent distortion" to "Bozulmayı önle",
+    "Bands" to "Bantlar",
+    "Add a band" to "Bant ekle",
+    "In the widest gap between the others" to "Diğerlerinin arasındaki en geniş boşluğa",
+    "Chosen band" to "Seçili bant",
+    "Remove this band" to "Bu bandı kaldır",
+    "Filter" to "Filtre",
+    "Frequency" to "Frekans",
+    "Gain" to "Kazanç",
+    "Width (Q)" to "Genişlik (Q)",
+    "A low Q reaches far to both sides, a high one changes only the notes next to it." to
+        "Düşük Q iki yana geniş yayılır, yüksek Q yalnızca yakınındaki sesleri değiştirir.",
+    // --- curve for each mode ---
+    "Usual curve" to "Her zamanki eğri",
+    "Noise cancelling and transparency change how the headset sounds, bass most of all. The curve switches with the mode while HyperQCY is connected. If you change the equaliser yourself, your change stays until the mode changes again." to
+        "Gürültü engelleme ve şeffaflık kulaklığın sesini, en çok da bası değiştirir. HyperQCY bağlıyken eğri modla birlikte değişir. Ekolayzeri kendiniz değiştirirseniz değişikliğiniz mod yeniden değişene kadar kalır.",
+    "Choose a preset other than Spatial Sound first. It replaces the equaliser." to
+        "Önce Uzamsal Ses dışında bir hazır ayar seçin. Uzamsal Ses ekolayzerin yerine geçer.",
+    // --- compare curves ---
+    "Curves" to "Eğriler",
+    "Equally loud" to "Eşit yükseklikte",
+    "The louder of two curves always seems better, so the louder one is turned down" to
+        "İki eğriden yüksek olanı hep daha iyi gelir, bu yüzden yüksek olanın sesi kısılır",
+    "Listen" to "Dinleyin",
+    "Play some music, then switch back and forth." to "Müzik açın, sonra ikisi arasında gidip gelin.",
+    "Keep A" to "A kalsın",
+    "Keep B" to "B kalsın",
+    "Back to my curve" to "Eğrime dön",
+    "My curve now" to "Şimdiki eğrim",
+    "Flat" to "Düz",
+    // --- hearing test ---
+    "Listening" to "Dinleniyor",
+    "Press the button each time you hear the two short beeps, however quiet they are." to
+        "İki kısa bip sesini her duyduğunuzda, ne kadar kısık olursa olsun düğmeye basın.",
+    "I hear it" to "Duyuyorum",
+    "Your curve" to "Eğriniz",
+    "Use this curve" to "Bu eğriyi kullan",
+    "Save to My curves" to "Eğrilerime kaydet",
+    "Test again" to "Yeniden test et",
+    "Before you start" to "Başlamadan önce",
+    "Find a quiet room" to "Sessiz bir oda bulun",
+    "Noise around you hides the quiet tones. Noise cancelling helps." to
+        "Çevredeki gürültü kısık tonları örter. Gürültü engelleme yardımcı olur.",
+    "Wear both sides" to "İki tarafı da takın",
+    "The tones play in both ears at once, and the result is one curve for both" to
+        "Tonlar iki kulakta birden çalar, sonuç ikisi için tek bir eğridir",
+    "Leave the volume alone" to "Ses düzeyine dokunmayın",
+    "The test sets the volume and puts it back, along with your equaliser, when it ends" to
+        "Test sesi kendisi ayarlar, bitince hem sesi hem ekolayzerinizi eski hâline getirir",
+    "Start the test" to "Testi başlat",
+    "This is not a medical test. It shows which notes you hear less of through this headset, not how healthy your ears are. If your hearing worries you, see a doctor." to
+        "Bu tıbbi bir test değildir. Kulaklarınızın sağlığını değil, bu kulaklıkla hangi sesleri daha az duyduğunuzu gösterir. İşitmenizle ilgili bir endişeniz varsa doktora başvurun.",
+    "The headset is not playing the phone's sound. Connect it in the Bluetooth settings first." to
+        "Telefonun sesi kulaklıktan çıkmıyor. Önce Bluetooth ayarlarından bağlayın.",
+    "The phone could not play the test tones." to "Telefon test tonlarını çalamadı.",
+    // --- probe ---
+    "What to ask" to "Ne sorulsun",
+    "Documented ids" to "Bilinen komutlar",
+    "Unused features" to "Kullanılmayan özellikler",
+    "Every id" to "Tüm numaralar",
+    "Every command the app knows by name" to "Uygulamanın adıyla bildiği bütün komutlar",
+    "Adaptive EQ, ANC calibration, wear state, music info and the sensor tests: QCY names them, but what their values mean is unknown" to
+        "Uyarlanır EQ, ANC kalibrasyonu, takılma durumu, müzik bilgisi ve sensör testleri: QCY adlarını veriyor, değerlerinin anlamı bilinmiyor",
+    "Ids #–#, documented or not" to "#–# arası, bilinen bilinmeyen tüm numaralar",
 )

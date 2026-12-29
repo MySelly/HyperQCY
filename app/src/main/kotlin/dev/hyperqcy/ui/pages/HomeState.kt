@@ -1,5 +1,6 @@
 package dev.hyperqcy.ui.pages
 
+import dev.hyperqcy.automation.SituationSettings
 import dev.hyperqcy.designsystem.Ambience
 import dev.hyperqcy.designsystem.HeadsetShape
 import dev.hyperqcy.protocol.AiAncState
@@ -19,6 +20,7 @@ import dev.hyperqcy.protocol.PairedPhone
 import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
+import dev.hyperqcy.scenes.Scene
 import dev.hyperqcy.ui.SettingsDestination
 
 /**
@@ -64,6 +66,10 @@ internal data class HomeState(
     val aiAnc: AiAncState? = null,
     val compactness: Compactness? = null,
     val automationSummary: String? = null,
+    val scenes: List<Scene> = emptyList(),
+    /** Read only to tell whether a scene is what is set now. */
+    val touchControls: Boolean? = null,
+    val situations: SituationSettings = SituationSettings(),
     /**
      * The transport is known to carry noise control and a graphic equaliser, so their pages stay
      * reachable before the first report arrives.
@@ -84,6 +90,7 @@ internal class HomeActions(
     val onMultipoint: (Boolean) -> Unit,
     val onWind: (Boolean) -> Unit,
     val onSpaceAudio: (Boolean) -> Unit,
+    val onScene: (Scene) -> Unit,
     val onDisconnect: () -> Unit,
     val onForget: () -> Unit,
 )

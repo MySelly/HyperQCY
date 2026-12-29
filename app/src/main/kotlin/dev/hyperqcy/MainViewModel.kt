@@ -8,15 +8,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hyperqcy.apps.AppProfileEngine
 import dev.hyperqcy.apps.AppProfileHeadset
 import dev.hyperqcy.apps.AppProfileStore
 import dev.hyperqcy.apps.ForegroundAppReader
+import dev.hyperqcy.autoeq.AutoEqStore
 import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.automation.DeviceAutomationEngine
-import dev.hyperqcy.autoeq.AutoEqStore
+import dev.hyperqcy.automation.NoiseControl
+import dev.hyperqcy.automation.PhoneSignals
+import dev.hyperqcy.automation.SituationEngine
+import dev.hyperqcy.automation.SituationSettings
 import dev.hyperqcy.backup.FullBackup
 import dev.hyperqcy.bluetooth.BleScanner
 import dev.hyperqcy.bluetooth.ConnectionState
@@ -32,6 +37,7 @@ import dev.hyperqcy.diagnostics.ProbeDiff
 import dev.hyperqcy.diagnostics.ProbeEntry
 import dev.hyperqcy.diagnostics.ProbePush
 import dev.hyperqcy.diagnostics.ProbeRun
+import dev.hyperqcy.diagnostics.ProbeScope
 import dev.hyperqcy.diagnostics.SavedProbeReport
 import dev.hyperqcy.diagnostics.advProbeEntry
 import dev.hyperqcy.diagnostics.advProbeTypes
@@ -39,62 +45,79 @@ import dev.hyperqcy.diagnostics.buildProbeReport
 import dev.hyperqcy.diagnostics.commandProbeEntry
 import dev.hyperqcy.diagnostics.diffProbeReports
 import dev.hyperqcy.diagnostics.listProbeReports
-import dev.hyperqcy.diagnostics.probeReportName
-import dev.hyperqcy.diagnostics.readProbeReport
 import dev.hyperqcy.diagnostics.parseProbeReport
 import dev.hyperqcy.diagnostics.probeCommands
+import dev.hyperqcy.diagnostics.probeReportName
+import dev.hyperqcy.diagnostics.readProbeReport
 import dev.hyperqcy.diagnostics.writeProbeReport
+import dev.hyperqcy.eq.EqDirector
 import dev.hyperqcy.eq.EqLibrary
+import dev.hyperqcy.eq.EqOutput
+import dev.hyperqcy.eq.HeadsetEq
+import dev.hyperqcy.eq.SoundSettings
+import dev.hyperqcy.eq.SoundSettingsStore
+import dev.hyperqcy.eq.flat
+import dev.hyperqcy.eq.levelWith
+import dev.hyperqcy.eq.selecting
+import dev.hyperqcy.hearing.HearingProblem
+import dev.hyperqcy.hearing.HearingSetup
+import dev.hyperqcy.hearing.HearingTestRunner
 import dev.hyperqcy.integration.IntegrationSettings
 import dev.hyperqcy.integration.IntegrationStore
 import dev.hyperqcy.monitor.ConnectionKeepAliveService
 import dev.hyperqcy.protocol.AiAncState
+import dev.hyperqcy.protocol.Alarm
 import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.AncSetting
-import dev.hyperqcy.protocol.Alarm
-import dev.hyperqcy.protocol.Balance
 import dev.hyperqcy.protocol.ClassicEqualizer
+import dev.hyperqcy.protocol.EqBand
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.EqSettings
-import dev.hyperqcy.protocol.EqShareKind
-import dev.hyperqcy.protocol.SharedEq
-import dev.hyperqcy.protocol.asCurve
-import dev.hyperqcy.protocol.onPanelLayout
-import dev.hyperqcy.protocol.withCurve
-import dev.hyperqcy.protocol.GameConfig
 import dev.hyperqcy.protocol.H3Commands
+import dev.hyperqcy.protocol.HearingTest
 import dev.hyperqcy.protocol.JieLiAdvInfo
 import dev.hyperqcy.protocol.LedEffect
 import dev.hyperqcy.protocol.MusicAction
-import dev.hyperqcy.protocol.NoiseCommands
 import dev.hyperqcy.protocol.NoiseMode
-import dev.hyperqcy.protocol.PairName
 import dev.hyperqcy.protocol.RcspFrame
 import dev.hyperqcy.protocol.RcspPacket
+import dev.hyperqcy.protocol.SharedEq
+import dev.hyperqcy.protocol.ToneSetting
 import dev.hyperqcy.protocol.TouchAction
 import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
 import dev.hyperqcy.protocol.autoeq.AutoEq
 import dev.hyperqcy.protocol.autoeq.AutoEqProfile
 import dev.hyperqcy.protocol.autoeq.QcyAutoEqProfiles
+import dev.hyperqcy.protocol.onPanelLayout
+import dev.hyperqcy.protocol.withBand
+import dev.hyperqcy.protocol.withNewBand
+import dev.hyperqcy.protocol.withoutBand
+import dev.hyperqcy.scenes.Scene
+import dev.hyperqcy.scenes.SceneStore
+import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Date
 
 /** Spacing between firmware-probe reads; some firmware drops a burst of answers. */
 private const val PROBE_COMMAND_GAP_MILLIS = 40L
@@ -137,6 +160,17 @@ private const val AUTO_EQ_REPORT_TIMEOUT_MILLIS = 3_000L
 /** Lets the per-ear curves that follow the first equaliser report arrive as well. */
 private const val AUTO_EQ_SETTLE_MILLIS = 300L
 
+/** Longer than a step through the noise modes with the headset's button. */
+private const val MODE_SETTLE_MILLIS = 600L
+
+/** Long enough for the volume keys to come to rest. */
+private const val VOLUME_SETTLE_MILLIS = 1_000L
+
+/** Media volume the hearing test holds, as a share of the most. */
+private const val HEARING_TEST_VOLUME = 0.35
+
+private const val TAG = "HyperQcy"
+
 /**
  * Equaliser range the vendor's control panel declares for [deviceName]: ±6 dB on the T13
  * family (T13 ANC panel, `mindb`/`maxdb` 6) and ±8 dB on the H3. Fitting AutoEQ to the
@@ -152,6 +186,14 @@ sealed interface AutoEqStatus {
 
     /** The headset reported neither a parametric nor a graphic equaliser. */
     data class Unavailable(val profileName: String) : AutoEqStatus
+}
+
+/** One side of an A/B comparison. */
+sealed interface ComparedCurve {
+    /** The curve the user has now. */
+    data object Current : ComparedCurve
+    data object Flat : ComparedCurve
+    data class Saved(val name: String) : ComparedCurve
 }
 
 /** The saved headset's audio identity. */
@@ -177,8 +219,26 @@ class MainViewModel internal constructor(
 
     private val scanner = BleScanner(application)
 
+    /** Named curves the user saved; the same list for every headset. */
+    val eqLibrary = EqLibrary(application)
+
+    /** Every equaliser write goes through here, whoever asks for it. */
+    private val equalizerDirector = EqDirector(
+        store = SoundSettingsStore(
+            application.getSharedPreferences(SoundSettingsStore.PREFERENCES, Context.MODE_PRIVATE),
+            application.getSharedPreferences(SoundSettingsStore.BASE_PREFERENCES, Context.MODE_PRIVATE),
+        ),
+        output = SessionEqualizer(),
+        findCurve = { eqLibrary.find(it)?.shared },
+        limitDbFor = ::autoEqLimitDbFor,
+    )
+
+    /** Tone, quiet listening and the curves per noise mode, for the connected headset. */
+    val soundSettings: StateFlow<SoundSettings> = equalizerDirector.settings
+
     /** Phone-side automation (sleep timer, noise schedule, alerts, per-device profile). */
-    private val automation = DeviceAutomationEngine(application, session, viewModelScope)
+    private val automation =
+        DeviceAutomationEngine(application, session, equalizerDirector, viewModelScope)
     val automationState = automation.state
 
     val connectionState = session.connectionState
@@ -189,12 +249,18 @@ class MainViewModel internal constructor(
     val reportedName = session.reportedName
     val noiseMode = session.noiseMode
     val ancSetting = session.ancSetting
-    val equalizer = session.equalizer
-    val equalizerLeft = session.equalizerLeft
-    val equalizerRight = session.equalizerRight
+
+    // These show the curve the user chose. What the headset reports can hold the app's own
+    // corrections on top, and editing that would add them a second time.
+    val equalizer = session.equalizer.beforeCorrections()
+    val equalizerLeft = session.equalizerLeft.beforeCorrections()
+    val equalizerRight = session.equalizerRight.beforeCorrections()
 
     /** Ten-band SDK equaliser, for models whose panel has no parametric EQ (e.g. T13 ANC). */
-    val classicEq = session.classicEq
+    val classicEq: StateFlow<ClassicEqualizer?> =
+        combine(session.classicEq, equalizerDirector.source) { reported, source ->
+            if (reported == null) null else (source as? HeadsetEq.Graphic)?.eq ?: reported
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val touchSettings = session.touchSettings
     val gameMode = session.gameMode
     val gameConfig = session.gameConfig
@@ -280,9 +346,6 @@ class MainViewModel internal constructor(
         _integrations.value = settings
     }
 
-    /** Named curves the user saved; the same list for every headset. */
-    val eqLibrary = EqLibrary(application)
-
     /** Settings that follow the app on screen, and what they are doing now. */
     val appProfiles = AppProfileEngine(
         store = AppProfileStore(application),
@@ -290,6 +353,28 @@ class MainViewModel internal constructor(
         headset = AppProfileTarget(),
         scope = viewModelScope,
     )
+
+    /** Groups of settings to change at one tap. */
+    val scenes = SceneStore(application) { application.appText(it) }
+
+    private val signals = PhoneSignals(application)
+
+    /** Whether walking can be noticed on this phone, and whether the user allowed it. */
+    val hasStepSensor: Boolean get() = signals.hasStepSensor
+    val maySeeSteps: Boolean get() = signals.maySeeSteps
+
+    private val situationPrefs =
+        application.getSharedPreferences(SituationSettings.PREFERENCES, Context.MODE_PRIVATE)
+    private val _situations = MutableStateFlow(SituationSettings.load(situationPrefs))
+
+    /** Noise modes for calls and walks. */
+    val situations: StateFlow<SituationSettings> = _situations.asStateFlow()
+    private val situationEngine = SituationEngine(NoiseTarget())
+
+    /** Runs again when the step permission was granted, which nothing announces. */
+    private val stepPermissionCheck = MutableStateFlow(0)
+
+    val hearingTest = HearingTestRunner(viewModelScope, HearingTarget())
 
     private val lastDevicePrefs = getApplication<Application>()
         .getSharedPreferences(LAST_DEVICE_PREFERENCES, Context.MODE_PRIVATE)
@@ -359,7 +444,10 @@ class MainViewModel internal constructor(
     private val _savedAutoEqProfile = MutableStateFlow<String?>(null)
     val savedAutoEqProfile: StateFlow<String?> = _savedAutoEqProfile.asStateFlow()
 
-    private var autoEqReapplyJob: Job? = null
+    private var soundStartJob: Job? = null
+
+    /** Watches noise mode, volume, calls and steps while the headset accepts writes. */
+    private var signalJob: Job? = null
 
     /** Set between the app's screen being closed and it being opened again. */
     private var screenClosed = false
@@ -440,7 +528,10 @@ class MainViewModel internal constructor(
             connectionState.collect { state ->
                 when (state) {
                     is ConnectionState.Connected -> {
-                        automationTarget?.let { (address, name) -> automation.attach(address, name) }
+                        automationTarget?.let { (address, name) ->
+                            automation.attach(address, name)
+                            equalizerDirector.attach(address)
+                        }
                         _savedAutoEqProfile.value = savedAutoEqProfileName(state.address)
                     }
                     ConnectionState.Disconnected,
@@ -456,21 +547,34 @@ class MainViewModel internal constructor(
         // Write to the headset only once the protocol is set up, after every (re)connect.
         viewModelScope.launch {
             session.ready.collect { ready ->
-                autoEqReapplyJob?.cancel()
-                autoEqReapplyJob = null
+                soundStartJob?.cancel()
+                soundStartJob = null
+                signalJob?.cancel()
+                signalJob = null
                 if (ready) {
-                    autoEqReapplyJob = reapplySavedAutoEq()
+                    val started = startSound()
+                    soundStartJob = started
                     automationTarget?.let { (address, name) ->
-                        automation.start(address, name, after = autoEqReapplyJob)
+                        automation.start(address, name, after = started)
                     }
                     // Its writes come last: what the app on screen asks for wins over the
                     // settings that are applied on every connect.
                     appProfiles.start(after = automation.settled)
+                    signalJob = followSignals()
                 } else {
+                    hearingTest.stop()
                     appProfiles.stop()
                     automation.stop()
+                    equalizerDirector.stop()
                 }
             }
+        }
+        // A saved curve can be in use for a noise mode while it is changed or deleted.
+        viewModelScope.launch {
+            eqLibrary.curves.drop(1).collect { attempt { equalizerDirector.refresh() } }
+        }
+        viewModelScope.launch {
+            situations.collect { situationEngine.onSettings(it) }
         }
         // Android drops the GATT link along with the process, so after the app is swiped away
         // the headset is still paired but no longer controlled. Re-open the last session on
@@ -753,66 +857,53 @@ class MainViewModel internal constructor(
 
     // --- sound ---
 
-    fun setEqualizer(setting: EqSettings) = launch { session.setEqualizer(setting) }
+    fun setEqualizer(setting: EqSettings) = chooseEq(HeadsetEq.Parametric(listOf(setting)))
+
+    /** Makes [eq] the user's curve; a saved AutoEQ profile would undo it on the next connect. */
+    private fun chooseEq(eq: HeadsetEq) {
+        clearSavedAutoEq()
+        launch { equalizerDirector.choose(eq) }
+    }
+
+    private val eqDeviceName: String?
+        get() = reportedName.value ?: connectedDevice.value?.displayName
 
     /** Applies a band-gain change to [target] — shared, left, or right, as reported. */
     fun setEqBand(target: EqSettings, index: Int, gainCentiDb: Int) {
-        clearSavedAutoEq()
-        launch { session.setEqualizer(target.withBandGain(index, gainCentiDb)) }
+        setEqualizer(target.withBandGain(index, gainCentiDb))
     }
 
     fun setEqPreset(target: EqSettings, index: Int) {
-        clearSavedAutoEq()
-        val name = reportedName.value ?: connectedDevice.value?.displayName
-        val curve = EqPanelPresets.curveFor(name, index)
-        // The newer parametric panels apply a preset only when its bands are sent with the
-        // index; the H3S kept the previous curve when only the index byte changed.
-        val h3s = name.orEmpty().contains("h3s", ignoreCase = true)
-        val setting = when {
-            h3s && curve != null -> target.withCurve(index, curve)
-            h3s && EqPreset.isCustom(name, index) && target.bands.isNotEmpty() ->
-                target.withCurve(EqPreset.CUSTOM_INDEX, target.asCurve())
-            else -> target.withPreset(index)
-        }
-        launch { session.setEqualizer(setting) }
+        setEqualizer(target.selecting(eqDeviceName, index))
     }
 
     fun setEqMasterGain(target: EqSettings, centiDb: Int) {
-        clearSavedAutoEq()
-        launch {
-            session.setEqualizer(
-                target.copy(
-                    index = EqPreset.CUSTOM_INDEX,
-                    masterGainCentiDb = centiDb,
-                ),
-            )
-        }
+        setEqualizer(target.copy(index = EqPreset.CUSTOM_INDEX, masterGainCentiDb = centiDb))
     }
 
     /** Standard preset, flat bands, zero master gain. */
     fun resetEqualizer(target: EqSettings) {
-        clearSavedAutoEq()
-        launch {
-            session.setEqualizer(
-                target.copy(
-                    index = EqPreset.CUSTOM_INDEX,
-                    masterGainCentiDb = 0,
-                    bands = target.bands.map { it.copy(gainCentiDb = 0) },
-                ),
-            )
-        }
+        chooseEq(HeadsetEq.Parametric(listOf(target)).flat())
     }
 
     // --- SDK graphic equaliser (models without a parametric EQ, e.g. T13 ANC) ---
 
     fun setClassicEqPreset(index: Int) {
-        clearSavedAutoEq()
-        launch { session.setClassicEqPreset(index) }
+        chooseEq(HeadsetEq.Graphic(shownGraphicEq().selecting(index)))
     }
 
+    private fun shownGraphicEq(): ClassicEqualizer? = (equalizerDirector.shown() as? HeadsetEq.Graphic)?.eq
+
     fun setClassicEqBand(index: Int, gainDb: Int, baseGains: List<Int>? = null) {
-        clearSavedAutoEq()
-        launch { session.setClassicEqBand(index, gainDb, baseGains) }
+        // The page passes the curve it draws: for a preset the headset reports filler only.
+        val base = baseGains?.takeIf { it.size == ClassicEqualizer.BAND_COUNT }
+            ?: shownGraphicEq()?.takeUnless { it.isPresetFill }?.gains
+            ?: ClassicEqualizer.flat().gains
+        val curve = ClassicEqualizer(
+            ClassicEqualizer.MODE_CUSTOM,
+            base.map { it.coerceIn(-ClassicEqualizer.GAIN_LIMIT_DB, ClassicEqualizer.GAIN_LIMIT_DB) },
+        )
+        chooseEq(HeadsetEq.Graphic(curve.withBandGain(index, gainDb)))
     }
 
     /**
@@ -822,15 +913,229 @@ class MainViewModel internal constructor(
      */
     fun usePanelEqLayout(target: EqSettings, deviceName: String?) {
         val layout = EqPanelPresets.layoutFor(deviceName) ?: return
-        clearSavedAutoEq()
-        launch { session.setEqualizer(target.onPanelLayout(layout)) }
+        setEqualizer(target.onPanelLayout(layout))
     }
 
-    fun resetClassicEq() {
-        clearSavedAutoEq()
-        launch { session.resetClassicEq() }
+    fun resetClassicEq() = chooseEq(HeadsetEq.Graphic(ClassicEqualizer.flat()))
+
+    /** Changes one band outright; the custom curve can place it anywhere. */
+    fun setEqBandShape(target: EqSettings, index: Int, band: EqBand) =
+        setEqualizer(target.withBand(index, band, autoEqLimitDbFor(eqDeviceName) * 100))
+
+    fun addEqBand(target: EqSettings) = setEqualizer(target.withNewBand())
+
+    fun removeEqBand(target: EqSettings, index: Int) = setEqualizer(target.withoutBand(index))
+
+    // --- sound: what the app adds on top ---
+
+    /** Bass, vocals and treble, on top of whatever curve is in use. */
+    fun setTone(tone: ToneSetting) = changeSound { it.copy(tone = tone.clamped()) }
+
+    fun setQuietListening(enabled: Boolean) = changeSound { it.copy(quietListening = enabled) }
+
+    /** Uses the saved curve [name] in [mode]; null goes back to the normal curve there. */
+    fun setModeCurve(mode: NoiseMode, name: String?) = changeSound {
+        it.copy(modeCurves = if (name == null) it.modeCurves - mode else it.modeCurves + (mode to name))
     }
 
+    private fun changeSound(change: (SoundSettings) -> SoundSettings) = launch {
+        equalizerDirector.onVolume(signals.volume())
+        equalizerDirector.update(change)
+    }
+
+    // --- sound: comparison ---
+
+    /** The curve [side] stands for on this headset, or null when it no longer exists. */
+    private fun curveOf(side: ComparedCurve): HeadsetEq? {
+        val own = equalizerDirector.chosen()
+        return when (side) {
+            ComparedCurve.Current -> own
+            ComparedCurve.Flat -> own?.flat()
+            is ComparedCurve.Saved -> eqLibrary.find(side.name)?.let { equalizerDirector.fit(it.shared) }
+        }
+    }
+
+    /** Plays one of two curves, both equally loud when [sameLoudness] is set. */
+    fun playComparison(first: ComparedCurve, second: ComparedCurve, playSecond: Boolean, sameLoudness: Boolean) =
+        launch {
+            val a = curveOf(first)?.let(equalizerDirector::corrected) ?: return@launch
+            val b = curveOf(second)?.let(equalizerDirector::corrected) ?: return@launch
+            val (left, right) = if (sameLoudness) a.levelWith(b, eqDeviceName) else a to b
+            equalizerDirector.preview(if (playSecond) right else left, shaped = false)
+        }
+
+    /** Back to the user's curve, as the compare page is left. */
+    fun endComparison() {
+        viewModelScope.launch { attempt { equalizerDirector.endPreview() } }
+    }
+
+    /** Makes the curve that won the comparison the user's own. */
+    fun keepCompared(side: ComparedCurve) {
+        if (side == ComparedCurve.Current) return endComparison()
+        val eq = curveOf(side) ?: return
+        chooseEq(eq)
+    }
+
+    // --- scenes ---
+
+    /**
+     * Applies [scene] in one go. What this headset does not have is passed over, and game mode
+     * comes last because some models restart for it.
+     */
+    fun applyScene(scene: Scene) = launch {
+        val curve = scene.curve?.let(eqLibrary::find)
+        if (curve != null) clearSavedAutoEq()
+        scene.noiseMode?.let { mode ->
+            if (mode == NoiseMode.ANC && scene.ancScene != null) {
+                // Models name their scenes differently; one this model lacks becomes plain ANC.
+                val supported = scene.ancScene.takeIf { it in AncScene.scenesFor(eqDeviceName) }
+                if (supported != null) session.setAncScene(supported) else session.setNoiseMode(mode)
+            } else {
+                session.setNoiseMode(mode)
+            }
+        }
+        if (curve != null) equalizerDirector.choose(curve.shared)
+        scene.touchControls?.let { if (session.touchControls.value != null) session.setTouchControls(it) }
+        val game = currentGameMode()
+        if (scene.gameMode != null && game != null && game != scene.gameMode) writeGameMode(scene.gameMode)
+    }
+
+    // --- calls and walks ---
+
+    fun setSituations(settings: SituationSettings) {
+        SituationSettings.save(situationPrefs, settings)
+        _situations.value = settings
+    }
+
+    /** Call after the step permission was answered. */
+    fun onStepPermissionChanged() {
+        stepPermissionCheck.update { it + 1 }
+    }
+
+    /**
+     * Restores the user's curve and the corrections on top after a connect, then the saved
+     * AutoEQ profile. The equaliser report decides what can be written, so it is waited for.
+     */
+    private fun startSound(): Job = viewModelScope.launch {
+        session.awaitEqualizerReport(AUTO_EQ_REPORT_TIMEOUT_MILLIS)
+        delay(AUTO_EQ_SETTLE_MILLIS)
+        if (session.transport.value == null) return@launch
+        automationTarget?.first?.let { address ->
+            attempt { equalizerDirector.start(address, currentNoiseMode(), signals.volume()) }
+        }
+        reapplySavedAutoEq()
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun followSignals(): Job = viewModelScope.launch {
+        launch {
+            // The headset passes through other modes on the way when a button steps through them.
+            combine(session.ancSetting, session.noiseMode) { anc, mode -> anc?.mode ?: mode }
+                .distinctUntilChanged()
+                .debounce(MODE_SETTLE_MILLIS)
+                .collect { attempt { equalizerDirector.onNoiseMode(it) } }
+        }
+        launch {
+            soundSettings.map { it.quietListening }.distinctUntilChanged().collectLatest { on ->
+                if (!on) return@collectLatest
+                signals.volumes().debounce(VOLUME_SETTLE_MILLIS)
+                    .collect { attempt { equalizerDirector.onVolume(it) } }
+            }
+        }
+        launch {
+            // What is applied on every connect comes first, so that it is what is put back.
+            automation.settled.first { it }
+            situationEngine.onConnected()
+            launch {
+                situations.map { it.callMode != null }.distinctUntilChanged().collectLatest { on ->
+                    if (on) signals.calls().collect { situationEngine.onCall(it) }
+                }
+            }
+            combine(situations.map { it.followMotion }, stepPermissionCheck) { on, _ -> on }
+                .collectLatest { on ->
+                    if (on) signals.walking().collect { situationEngine.onWalking(it) }
+                }
+        }
+    }
+
+    private fun currentNoiseMode(): NoiseMode? = session.ancSetting.value?.mode ?: session.noiseMode.value
+
+    private fun currentGameMode(): Boolean? = session.gameMode.value ?: session.gameConfig.value?.enabled
+
+    private suspend fun writeGameMode(enabled: Boolean) {
+        val config = session.gameConfig.value
+        if (session.gameMode.value == null && config != null) {
+            session.setGameConfig(enabled, config.tipEnabled)
+        } else {
+            session.setGameMode(enabled)
+        }
+    }
+
+    /** Runs a write nobody asked for just now: a dropped link is not worth a message. */
+    private suspend fun attempt(write: suspend () -> Unit) {
+        try {
+            write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "automatic write failed", e)
+        }
+    }
+
+    private inner class NoiseTarget : NoiseControl {
+        override fun noiseMode(): NoiseMode? = currentNoiseMode()
+        override suspend fun setNoiseMode(mode: NoiseMode) = session.setNoiseMode(mode)
+    }
+
+    private inner class HearingTarget : HearingSetup {
+        private var volumeBefore: Int? = null
+
+        override val model: String? get() = eqDeviceName
+
+        override suspend fun prepare(): HearingProblem? {
+            val own = equalizerDirector.chosen() ?: return HearingProblem.NO_HEADSET
+            if (!signals.playsOverBluetooth) return HearingProblem.NO_HEADSET
+            if (!equalizerDirector.preview(own.flat(), shaped = false)) return HearingProblem.SPATIAL_SOUND
+            volumeBefore = signals.holdVolume(HEARING_TEST_VOLUME)
+            return null
+        }
+
+        override suspend fun restore() {
+            volumeBefore?.let(signals::restoreVolume)
+            volumeBefore = null
+            attempt { equalizerDirector.endPreview() }
+        }
+    }
+
+    /** The equaliser of the open session. */
+    private inner class SessionEqualizer : EqOutput {
+        override val deviceName: String? get() = eqDeviceName
+
+        override fun reported(): HeadsetEq? =
+            parametricEqualizers().takeIf { it.isNotEmpty() }?.let(HeadsetEq::Parametric)
+                ?: session.classicEq.value?.let(HeadsetEq::Graphic)
+
+        // The H3 family always has a parametric one; without a report it is just late.
+        override val takesGraphicUnseen: Boolean
+            get() = session.transport.value == Transport.JIELI && EqPanelPresets.layoutFor(deviceName) == null
+
+        override suspend fun write(eq: HeadsetEq) {
+            when (eq) {
+                is HeadsetEq.Parametric -> eq.curves.forEach { session.setEqualizer(it) }
+                is HeadsetEq.Graphic ->
+                    if (eq.eq.isCustom) {
+                        session.setClassicEqCurve(eq.eq.gains)
+                    } else {
+                        session.setClassicEqPreset(eq.eq.mode)
+                    }
+            }
+        }
+    }
+
+    private fun StateFlow<EqSettings?>.beforeCorrections(): StateFlow<EqSettings?> =
+        combine(this, equalizerDirector.source) { reported, source ->
+            (source as? HeadsetEq.Parametric)?.curves?.firstOrNull { it.command == reported?.command } ?: reported
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
      * Writes a community-shared curve to the headset's equaliser.
@@ -842,38 +1147,7 @@ class MainViewModel internal constructor(
      */
     fun importSharedEq(shared: SharedEq) {
         clearSavedAutoEq()
-        launch { writeSharedEq(shared) }
-    }
-
-    /** Writes [shared] to whichever equaliser the headset reported; false when it has none. */
-    private suspend fun writeSharedEq(shared: SharedEq): Boolean {
-        val deviceName = _connectedDevice.value?.name ?: _connectedDevice.value?.displayName
-        val limitDb = autoEqLimitDbFor(deviceName)
-        val limitCentiDb = limitDb * 100
-        val parametric = parametricEqualizers()
-        if (parametric.isNotEmpty()) {
-            val bands = shared.parametricBands(limitCentiDb = limitCentiDb)
-            val master = if (shared.kind == EqShareKind.PARAMETRIC) {
-                shared.masterGainCentiDb.coerceIn(-limitCentiDb, limitCentiDb)
-            } else {
-                0
-            }
-            parametric.forEach { target ->
-                session.setEqualizer(
-                    target.copy(
-                        index = EqPreset.CUSTOM_INDEX,
-                        masterGainCentiDb = master,
-                        bands = bands,
-                    ),
-                )
-            }
-            return true
-        }
-        if (session.classicEq.value != null || session.transport.value == Transport.JIELI) {
-            session.setClassicEqCurve(shared.classicGains(limitDb = limitDb))
-            return true
-        }
-        return false
+        launch { equalizerDirector.choose(shared) }
     }
 
     private fun parametricEqualizers(): List<EqSettings> = listOfNotNull(
@@ -884,42 +1158,25 @@ class MainViewModel internal constructor(
 
     /** The session as [AppProfileEngine] sees it. */
     private inner class AppProfileTarget : AppProfileHeadset {
-        override fun noiseMode(): NoiseMode? =
-            session.ancSetting.value?.mode ?: session.noiseMode.value
+        override fun noiseMode(): NoiseMode? = currentNoiseMode()
 
-        override fun gameMode(): Boolean? = session.gameMode.value ?: session.gameConfig.value?.enabled
+        override fun gameMode(): Boolean? = currentGameMode()
 
         override suspend fun setNoiseMode(mode: NoiseMode) = session.setNoiseMode(mode)
 
-        override suspend fun setGameMode(enabled: Boolean) {
-            val config = session.gameConfig.value
-            if (session.gameMode.value == null && config != null) {
-                session.setGameConfig(enabled, config.tipEnabled)
-            } else {
-                session.setGameMode(enabled)
-            }
-        }
+        override suspend fun setGameMode(enabled: Boolean) = writeGameMode(enabled)
 
-        /** The equaliser exactly as reported, presets included, so it can be put back. */
-        override fun equalizer(): Any? = parametricEqualizers().ifEmpty { null }
-            ?: session.classicEq.value
+        // The director keeps the user's curve underneath while the app's one is in use.
+        override fun equalizer(): Any? = equalizerDirector.chosen()
 
         override suspend fun setCurve(name: String): Boolean {
             val curve = eqLibrary.find(name) ?: return false
-            return writeSharedEq(curve.shared)
+            return equalizerDirector.useForApp(curve.shared)
         }
 
-        override suspend fun restoreEqualizer(saved: Any) {
-            when (saved) {
-                is List<*> -> saved.filterIsInstance<EqSettings>().forEach { session.setEqualizer(it) }
-                is ClassicEqualizer ->
-                    if (saved.isCustom) {
-                        session.setClassicEqCurve(saved.gains)
-                    } else {
-                        session.setClassicEqPreset(saved.mode)
-                    }
-            }
-        }
+        override suspend fun restoreEqualizer(saved: Any) = equalizerDirector.endApp()
+
+        override suspend fun keepCurve() = equalizerDirector.keepAppCurve()
     }
 
     // --- backup ---
@@ -940,6 +1197,9 @@ class MainViewModel internal constructor(
         eqLibrary.reload()
         appProfiles.reload()
         automation.reload()
+        scenes.reload()
+        setSituations(SituationSettings.load(situationPrefs))
+        viewModelScope.launch { attempt { equalizerDirector.refresh() } }
         _savedAutoEqProfile.value =
             (connectionState.value as? ConnectionState.Connected)?.let { savedAutoEqProfileName(it.address) }
         return true
@@ -1118,13 +1378,14 @@ class MainViewModel internal constructor(
      * Runs sequentially on purpose: some firmware drops answers to a tight burst, and the
      * probe is meant to be a faithful record of what this headset does answer.
      */
-    fun startFirmwareProbe(thorough: Boolean) {
+    fun startFirmwareProbe(scope: ProbeScope) {
         if (probeJob?.isActive == true) return
         previousProbeReport = _probe.value.reportText
             ?.let { "the previous run" to it }
         val device = _connectedDevice.value
         val connected = connectionState.value as? ConnectionState.Connected
-        val ids = probeCommands(thorough)
+        val thorough = scope == ProbeScope.ALL
+        val ids = probeCommands(scope)
         // ADV-era firmware keeps much of its state in typed attributes; the sweep names one
         // type per request, so the ones that answer are the ones the firmware really carries.
         val advTypes = if (thorough && session.transport.value == Transport.JIELI) {
@@ -1140,7 +1401,7 @@ class MainViewModel internal constructor(
         }
         _probe.value = ProbeRun(
             running = true,
-            thorough = thorough,
+            scope = scope,
             total = ids.size + advTypes.size,
             transport = transportName,
         )
@@ -1223,7 +1484,7 @@ class MainViewModel internal constructor(
                     address = connected?.address.orEmpty(),
                     firmware = firmwareVersion.value?.leftString,
                     transport = transportName,
-                    thorough = thorough,
+                    scope = scope,
                     startedAt = started,
                     entries = entries.toList(),
                     advEntries = advEntries.toList(),
@@ -1315,7 +1576,8 @@ class MainViewModel internal constructor(
      */
     fun applyAutoEq(profile: AutoEqProfile) {
         launch {
-            val status = applyAutoEqToHeadset(profile)
+            appProfiles.onEqualizerChangedByUser()
+            val status = applyAutoEqToHeadset(profile, byUser = true)
             _autoEqStatus.value = status
             // A profile the user chose is remembered for this headset and reapplied the next
             // time it connects; any manual EQ edit clears it again.
@@ -1350,31 +1612,26 @@ class MainViewModel internal constructor(
      * Writes [profile] onto whatever equaliser the headset reports, without touching the
      * saved choice. Returns the outcome for the status row.
      */
-    private suspend fun applyAutoEqToHeadset(profile: AutoEqProfile): AutoEqStatus {
-        val limitDb = autoEqLimitDbFor(
-            _connectedDevice.value?.name ?: _connectedDevice.value?.displayName,
-        )
-        val parametric = listOfNotNull(
-            session.equalizer.value,
-            session.equalizerLeft.value,
-            session.equalizerRight.value,
-        ).distinctBy { it.command }
+    private suspend fun applyAutoEqToHeadset(profile: AutoEqProfile, byUser: Boolean): AutoEqStatus {
+        val limitDb = autoEqLimitDbFor(eqDeviceName)
+        // The user's own bands, without the corrections that may be on top of them.
+        val parametric = (equalizerDirector.chosen() as? HeadsetEq.Parametric)?.curves.orEmpty()
         if (parametric.isNotEmpty()) {
-            parametric.forEach { target ->
+            val updated = parametric.map { target ->
                 val frequencies = target.bands.map { it.frequencyHz }
                 val gains = AutoEq.bandGainsCentiDb(
                     profile,
                     frequencies,
                     limitCentiDb = limitDb * 100,
                 )
-                val updated = target.copy(
+                target.copy(
                     index = EqPreset.CUSTOM_INDEX,
                     bands = target.bands.mapIndexed { index, band ->
                         band.copy(gainCentiDb = gains.getOrElse(index) { band.gainCentiDb })
                     },
                 )
-                session.setEqualizer(updated)
             }
+            equalizerDirector.choose(HeadsetEq.Parametric(updated), byUser)
             return AutoEqStatus.Applied(
                 profileName = profile.name,
                 bandCount = parametric.first().bands.size,
@@ -1387,7 +1644,8 @@ class MainViewModel internal constructor(
         val classic = session.classicEq.value
         if (classic != null || session.transport.value == Transport.JIELI) {
             val gains = AutoEq.bandGains(profile, limitDb = limitDb)
-            session.setClassicEqCurve(gains)
+            val curve = ClassicEqualizer(ClassicEqualizer.MODE_CUSTOM, gains)
+            equalizerDirector.choose(HeadsetEq.Graphic(curve), byUser)
             return AutoEqStatus.Applied(
                 profileName = profile.name,
                 bandCount = gains.size,
@@ -1403,25 +1661,12 @@ class MainViewModel internal constructor(
         (listOf(address) + autoEqDeviceKeys()).distinct()
             .firstNotNullOfOrNull { AutoEqStore.profileName(getApplication(), it) }
 
-    /**
-     * Reapplies the profile saved for the connected headset, or returns null without one.
-     *
-     * The equaliser report decides between the parametric and the graphic path, so wait for
-     * it; a headset that never reports one still gets the write after the timeout.
-     */
-    private fun reapplySavedAutoEq(): Job? {
-        val address = (connectionState.value as? ConnectionState.Connected)?.address ?: return null
+    /** Reapplies the profile saved for the connected headset, if there is one. */
+    private suspend fun reapplySavedAutoEq() {
+        val address = (connectionState.value as? ConnectionState.Connected)?.address ?: return
         val savedName = savedAutoEqProfileName(address)
-        val profile = autoEqProfiles.firstOrNull { it.name == savedName } ?: return null
-        return viewModelScope.launch {
-            session.awaitEqualizerReport(AUTO_EQ_REPORT_TIMEOUT_MILLIS)
-            delay(AUTO_EQ_SETTLE_MILLIS)
-            if (session.transport.value == null) return@launch
-            runCatching {
-                val status = applyAutoEqToHeadset(profile)
-                _autoEqStatus.value = status
-            }
-        }
+        val profile = autoEqProfiles.firstOrNull { it.name == savedName } ?: return
+        attempt { _autoEqStatus.value = applyAutoEqToHeadset(profile, byUser = false) }
     }
 
     fun clearError() {

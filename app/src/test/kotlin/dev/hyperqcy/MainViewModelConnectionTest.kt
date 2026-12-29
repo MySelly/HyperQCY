@@ -5,6 +5,9 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.LocaleList
 import androidx.lifecycle.ViewModelStore
 import dev.hyperqcy.automation.DeviceAutomation
 import dev.hyperqcy.automation.DeviceAutomationStore
@@ -126,10 +129,16 @@ class MainViewModelConnectionTest {
         Mockito.`when`(adapter.isEnabled).thenReturn(true)
         val manager = Mockito.mock(BluetoothManager::class.java)
         Mockito.`when`(manager.adapter).thenReturn(adapter)
+        val configuration = Mockito.mock(Configuration::class.java)
+        val locales = Mockito.mock(LocaleList::class.java)
+        Mockito.`when`(configuration.locales).thenReturn(locales)
+        val resources = Mockito.mock(Resources::class.java)
+        Mockito.`when`(resources.configuration).thenReturn(configuration)
         Mockito.mock(
             Application::class.java,
             Answer { call ->
                 when (call.method.name) {
+                    "getResources" -> resources
                     "getApplicationContext" -> call.mock
                     "getSharedPreferences" ->
                         preferences.getOrPut(call.getArgument(0)) { FakePreferences() }

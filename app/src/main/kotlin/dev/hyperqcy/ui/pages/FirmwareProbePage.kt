@@ -25,14 +25,27 @@ import dev.hyperqcy.designsystem.HqCardInset
 import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.OverlayDropdownPreference
-import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.diagnostics.ProbeDiff
 import dev.hyperqcy.diagnostics.ProbeDiffRow
 import dev.hyperqcy.diagnostics.ProbeEntry
 import dev.hyperqcy.diagnostics.ProbeRun
+import dev.hyperqcy.diagnostics.ProbeScope
 import dev.hyperqcy.diagnostics.SavedProbeReport
 import dev.hyperqcy.diagnostics.buildProbeDiffText
 import dev.hyperqcy.ui.SettingsGroup
+
+private val SCOPE_LABELS = linkedMapOf(
+    ProbeScope.KNOWN to "Documented ids",
+    ProbeScope.UNUSED to "Unused features",
+    ProbeScope.ALL to "Every id",
+)
+
+private val SCOPE_SUMMARIES = mapOf(
+    ProbeScope.KNOWN to "Every command the app knows by name",
+    ProbeScope.UNUSED to "Adaptive EQ, ANC calibration, wear state, music info and the sensor tests: " +
+        "QCY names them, but what their values mean is unknown",
+    ProbeScope.ALL to "Ids 1–127, documented or not",
+)
 
 /**
  * Firmware probe: ask the connected headset about every known command id and dump what it
@@ -43,11 +56,11 @@ import dev.hyperqcy.ui.SettingsGroup
  */
 fun LazyListScope.SettingsFirmwareProbePage(
     run: ProbeRun,
-    thorough: Boolean,
+    scope: ProbeScope,
     diff: ProbeDiff?,
     savedReports: List<SavedProbeReport>,
-    onThoroughChange: (Boolean) -> Unit,
-    onStart: (Boolean) -> Unit,
+    onScope: (ProbeScope) -> Unit,
+    onStart: (ProbeScope) -> Unit,
     onStop: () -> Unit,
     onCompare: (String, String) -> Unit,
     onRefreshReports: () -> Unit,
@@ -62,11 +75,13 @@ fun LazyListScope.SettingsFirmwareProbePage(
                 else -> "Asks the headset which command ids it answers"
             },
         )
-        SwitchPreference(
-            title = "Thorough sweep",
-            summary = "Sweep every id 1–127, not just the documented ones",
-            checked = thorough,
-            onCheckedChange = { if (!run.running) onThoroughChange(it) },
+        OverlayDropdownPreference(
+            title = "What to ask",
+            summary = SCOPE_SUMMARIES.getValue(scope),
+            items = SCOPE_LABELS.values.toList(),
+            selectedIndex = SCOPE_LABELS.keys.indexOf(scope),
+            enabled = !run.running,
+            onSelectedIndexChange = { onScope(SCOPE_LABELS.keys.elementAt(it)) },
         )
         Note(
             "Sends one read request per id, waits for the answer, and records both " +
@@ -75,7 +90,7 @@ fun LazyListScope.SettingsFirmwareProbePage(
         ActionButton(
             text = if (run.running) "Stop" else "Start probe",
             style = if (run.running) ActionStyle.Quiet else ActionStyle.Primary,
-            onClick = { if (run.running) onStop() else onStart(thorough) },
+            onClick = { if (run.running) onStop() else onStart(scope) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = HqCardInset, vertical = 8.dp),

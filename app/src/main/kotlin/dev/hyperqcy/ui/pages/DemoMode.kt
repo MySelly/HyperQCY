@@ -17,7 +17,9 @@ import androidx.compose.runtime.setValue
 import com.zeroui.kit.motion.LocalReducedMotion
 import dev.hyperqcy.apps.AppProfile
 import dev.hyperqcy.apps.LaunchableApp
+import dev.hyperqcy.autoEqLimitDbFor
 import dev.hyperqcy.automation.DeviceAutomation
+import dev.hyperqcy.automation.SituationSettings
 import dev.hyperqcy.automation.automationSummary
 import dev.hyperqcy.battery.BatteryInsight
 import dev.hyperqcy.battery.BatterySample
@@ -25,7 +27,11 @@ import dev.hyperqcy.battery.MonthlyRuntime
 import dev.hyperqcy.designsystem.AppearanceSettings
 import dev.hyperqcy.designsystem.i18n.UiLanguage
 import dev.hyperqcy.diagnostics.ProbeRun
+import dev.hyperqcy.diagnostics.ProbeScope
 import dev.hyperqcy.eq.NamedCurve
+import dev.hyperqcy.eq.SoundSettings
+import dev.hyperqcy.eq.isSpatialSound
+import dev.hyperqcy.hearing.HearingState
 import dev.hyperqcy.protocol.AiAncState
 import dev.hyperqcy.protocol.Alarm
 import dev.hyperqcy.protocol.AncScene
@@ -50,7 +56,12 @@ import dev.hyperqcy.protocol.TouchSettings
 import dev.hyperqcy.protocol.WearDetection
 import dev.hyperqcy.protocol.autoeq.QcyAutoEqProfiles
 import dev.hyperqcy.protocol.onPanelLayout
+import dev.hyperqcy.protocol.withBand
 import dev.hyperqcy.protocol.withCurve
+import dev.hyperqcy.protocol.withNewBand
+import dev.hyperqcy.protocol.withoutBand
+import dev.hyperqcy.scenes.Scene
+import dev.hyperqcy.scenes.SceneStore
 import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsNav
 import dev.hyperqcy.ui.SettingsPageScaffold
@@ -121,6 +132,7 @@ fun DemoModeScreen(
                         onMultipoint = { state.multipoint = it },
                         onWind = { state.windDetection = it },
                         onSpaceAudio = { state.spaceAudio = it },
+                        onScene = state::applyScene,
                         onDisconnect = onExit,
                         onForget = onExit,
                     ),
@@ -183,6 +195,10 @@ fun DemoModeScreen(
                     },
                     oldEqSliders = appearance.oldEqSliders,
                     onOldEqSliders = { onAppearanceChange(appearance.copy(oldEqSliders = it)) },
+                    settings = state.sound,
+                    onTone = { state.sound = state.sound.copy(tone = it) },
+                    onQuietListening = { state.sound = state.sound.copy(quietListening = it) },
+                    onOpen = { nav = nav.push(it) },
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(
@@ -460,6 +476,96 @@ fun DemoModeScreen(
                     transport = "JieLi RCSP",
                 )
 
+                SettingsDestination.EQ_BANDS -> SettingsEqBandsPage(
+                    eq = state.eq,
+                    earLeftSelected = null,
+                    onSelectEar = {},
+                    limitDb = autoEqLimitDbFor(DEMO_NAME),
+                    deviceName = DEMO_NAME,
+                    onBand = { target, index, band -> state.eq = target.withBand(index, band, autoEqLimitDbFor(DEMO_NAME) * 100) },
+                    onAdd = { state.eq = it.withNewBand() },
+                    onRemove = { target, index -> state.eq = target.withoutBand(index) },
+                    onMasterGain = { target, gain -> state.eq = target.copy(masterGainCentiDb = gain) },
+                )
+
+                SettingsDestination.EQ_COMPARE -> SettingsEqComparePage(
+                    curves = state.curves,
+                    spatialSound = state.eq.isSpatialSound(DEMO_NAME),
+                    onPlay = { _, _, _, _ -> },
+                    onStop = {},
+                    onKeep = { nav = nav.pop() },
+                )
+
+                SettingsDestination.HEARING -> SettingsHearingPage(
+                    state = state.hearing,
+                    curves = state.curves,
+                    onStart = { state.hearing = HearingState(running = true) },
+                    onHeard = {
+                        val test = state.hearing.test.heard()
+                        state.hearing = HearingState(
+                            running = !test.finished,
+                            test = test,
+                            result = if (test.finished) test.toCurve(DEMO_NAME) else null,
+                        )
+                    },
+                    onStop = { state.hearing = HearingState() },
+                    onSave = { name, curve ->
+                        state.curves = state.curves.filterNot { it.name == name } + NamedCurve(name, curve)
+                    },
+                    onApply = { nav = nav.pop() },
+                )
+
+                SettingsDestination.EQ_MODES -> SettingsEqModesPage(
+                    settings = state.sound,
+                    curves = state.curves.map { it.name },
+                    onCurve = { mode, name ->
+                        val others = state.sound.modeCurves - mode
+                        state.sound = state.sound.copy(
+                            modeCurves = if (name == null) others else others + (mode to name),
+                        )
+                    },
+                )
+
+                SettingsDestination.SCENES -> SettingsScenesPage(
+                    scenes = state.scenes,
+                    onOpen = {
+                        state.editedScene = it.name
+                        nav = nav.push(SettingsDestination.SCENE)
+                    },
+                    onAdd = { name ->
+                        state.scenes += Scene(name)
+                        state.editedScene = name
+                        nav = nav.push(SettingsDestination.SCENE)
+                    },
+                )
+
+                SettingsDestination.SCENE -> {
+                    val scene = state.scenes.firstOrNull { it.name == state.editedScene }
+                    if (scene != null) {
+                        SettingsScenePage(
+                            scene = scene,
+                            names = state.scenes.map { it.name },
+                            curves = state.curves.map { it.name },
+                            ancScenes = AncScene.scenesFor(DEMO_NAME),
+                            onChange = { changed ->
+                                state.scenes = state.scenes.map { if (it == scene) changed else it }
+                                state.editedScene = changed.name
+                            },
+                            onDelete = {
+                                nav = nav.pop()
+                                state.scenes -= scene
+                            },
+                        )
+                    }
+                }
+
+                SettingsDestination.SITUATIONS -> SettingsSituationsPage(
+                    settings = state.situations,
+                    hasStepSensor = true,
+                    onChange = { state.situations = it },
+                    onFollowMotion = { state.situations = state.situations.copy(followMotion = it) },
+                )
+
                 SettingsDestination.MORE -> SettingsMorePage(
                     pairName = state.pairName,
                     firmwareLeft = DEMO_FIRMWARE.leftString,
@@ -483,10 +589,10 @@ fun DemoModeScreen(
 
                 SettingsDestination.FIRMWARE -> SettingsFirmwareProbePage(
                     run = ProbeRun(),
-                    thorough = false,
+                    scope = ProbeScope.KNOWN,
                     diff = null,
                     savedReports = emptyList(),
-                    onThoroughChange = {},
+                    onScope = {},
                     onStart = {},
                     onStop = {},
                     onCompare = { _, _ -> },
@@ -576,6 +682,11 @@ private class DemoState {
     )
     var editedApp by mutableStateOf<String?>(null)
     var appQuery by mutableStateOf("")
+    var sound by mutableStateOf(SoundSettings())
+    var scenes by mutableStateOf(SceneStore.examples())
+    var editedScene by mutableStateOf<String?>(null)
+    var situations by mutableStateOf(SituationSettings())
+    var hearing by mutableStateOf(HearingState())
     val nowMinute = System.currentTimeMillis() / 60_000
     var batterySamples by mutableStateOf(demoBatteryDay(nowMinute))
 
@@ -593,6 +704,16 @@ private class DemoState {
             subScene = AncScene.subSceneFor(DEMO_NAME, scene),
             level = scene.noiseValue.coerceIn(0, maxLevel),
         )
+    }
+
+    fun applyScene(scene: Scene) {
+        scene.noiseMode?.let(::selectNoiseMode)
+        scene.ancScene?.let(::selectScene)
+        scene.touchControls?.let { touchControls = it }
+        scene.gameMode?.let {
+            gameMode = it
+            gameConfig = gameConfig?.copy(enabled = it)
+        }
     }
 
     fun setGame(enabled: Boolean, tip: Boolean) {
@@ -633,6 +754,9 @@ private class DemoState {
         aiAnc = aiAnc,
         compactness = compactness,
         automationSummary = automationSummary(automation),
+        scenes = scenes,
+        touchControls = touchControls,
+        situations = situations,
         assumesNoiseAndSound = true,
         assumesTouch = true,
     )

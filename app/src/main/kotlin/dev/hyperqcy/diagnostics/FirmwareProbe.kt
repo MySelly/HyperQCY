@@ -105,7 +105,7 @@ data class ProbePush(
  */
 data class ProbeRun(
     val running: Boolean = false,
-    val thorough: Boolean = false,
+    val scope: ProbeScope = ProbeScope.KNOWN,
     val processed: Int = 0,
     val total: Int = 0,
     val answered: Int = 0,
@@ -203,8 +203,24 @@ fun commandLabel(command: Int): String =
  * Both are read requests only — [dev.hyperqcy.bluetooth.QcySession.probeCommand] never
  * sends a payload — so no id in either list can change headset state.
  */
-fun probeCommands(thorough: Boolean): List<Int> =
-    if (thorough) (1..127).toList() else COMMAND_LABELS.keys.sorted()
+fun probeCommands(scope: ProbeScope): List<Int> = when (scope) {
+    ProbeScope.KNOWN -> COMMAND_LABELS.keys.sorted()
+    ProbeScope.UNUSED -> UNUSED_COMMANDS
+    ProbeScope.ALL -> (1..127).toList()
+}
+
+/** Which ids a probe asks about, and what the report calls it. */
+enum class ProbeScope(internal val reportName: String) {
+    KNOWN("documented ids"),
+    UNUSED("unused ids"),
+    ALL("thorough (ids 1-127)"),
+}
+
+/**
+ * Ids QCY's app names but this one has no use for yet, because their data format is unknown:
+ * adaptive EQ, ANC calibration, ANC wear state, music info, custom EQ test and sensor test.
+ */
+private val UNUSED_COMMANDS = listOf(39, 40, 41, 59, 69, 82)
 
 fun commandProbeEntry(command: Int, probe: CommandProbe): ProbeEntry = ProbeEntry(
     command = command,
@@ -224,7 +240,7 @@ fun buildProbeReport(
     address: String,
     firmware: String?,
     transport: String,
-    thorough: Boolean,
+    scope: ProbeScope,
     startedAt: Date,
     entries: List<ProbeEntry>,
     advEntries: List<AdvProbeEntry> = emptyList(),
@@ -239,7 +255,7 @@ fun buildProbeReport(
     builder.appendLine("Device: $deviceName ($address)")
     builder.appendLine("Firmware: ${firmware ?: "not reported"}")
     builder.appendLine("Transport: $transport")
-    builder.appendLine("Mode: ${if (thorough) "thorough (ids 1-127)" else "documented ids"}")
+    builder.appendLine("Mode: ${scope.reportName}")
     builder.appendLine("Started: ${format.format(startedAt)}")
     builder.appendLine("Answered with data: $answered / ${entries.size}")
     builder.appendLine("Acknowledged without data: $acknowledged")

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,37 +92,49 @@ internal fun LazyListScope.MyCurvesGroup(
         }
 
         if (naming && shared != null) {
-            var name by remember { mutableStateOf("") }
-            val clean = cleanCurveName(name)
-            val replaces = curves.any { it.name.equals(clean, ignoreCase = true) }
-            OverlayDialog(
-                show = true,
+            CurveNameDialog(
                 title = "Save the current curve",
-                onDismissRequest = { naming = false },
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextField(value = name, onValueChange = { name = it }, label = "Name", singleLine = true)
-                    if (replaces) {
-                        Text(
-                            text = "A curve of this name is replaced",
-                            style = ZeroTheme.typography.caption,
-                            color = ZeroTheme.colors.contentMuted,
-                        )
-                    }
-                    DialogActions(
-                        confirmLabel = if (replaces) "Replace" else "Save",
-                        confirmEnabled = clean.isNotEmpty(),
-                        onConfirm = {
-                            naming = false
-                            onSave(clean, shared)
-                        },
-                        onDismiss = { naming = false },
-                    )
-                }
+                curves = curves,
+                onSave = {
+                    naming = false
+                    onSave(it, shared)
+                },
+                onDismiss = { naming = false },
+            )
+        }
+    }
+}
+
+/** Asks for the name of a new curve; one that exists is replaced. */
+@Composable
+internal fun CurveNameDialog(
+    title: String,
+    curves: List<NamedCurve>,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    val clean = cleanCurveName(name)
+    val replaces = curves.any { it.name.equals(clean, ignoreCase = true) }
+    OverlayDialog(show = true, title = title, onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextField(value = name, onValueChange = { name = it }, label = "Name", singleLine = true)
+            if (replaces) {
+                Text(
+                    text = "A curve of this name is replaced",
+                    style = ZeroTheme.typography.caption,
+                    color = ZeroTheme.colors.contentMuted,
+                )
             }
+            DialogActions(
+                confirmLabel = if (replaces) "Replace" else "Save",
+                confirmEnabled = clean.isNotEmpty(),
+                onConfirm = { onSave(clean) },
+                onDismiss = onDismiss,
+            )
         }
     }
 }

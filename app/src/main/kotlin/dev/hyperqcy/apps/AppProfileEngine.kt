@@ -29,6 +29,9 @@ interface AppProfileHeadset {
     fun equalizer(): Any?
     suspend fun setCurve(name: String): Boolean
     suspend fun restoreEqualizer(saved: Any)
+
+    /** The curve set last is not put back later: it is the user's normal one from now on. */
+    suspend fun keepCurve()
 }
 
 /**
@@ -124,6 +127,7 @@ class AppProfileEngine(
         if (active != null && !active.restore && active.packageName != profile?.packageName) {
             noise = null
             game = null
+            if (equalizerBefore != null) attempt { headset.keepCurve() }
             equalizerBefore = null
         }
         // Put back what the profile being left changed and the next one does not mention.

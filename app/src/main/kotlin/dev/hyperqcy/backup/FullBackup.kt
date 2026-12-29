@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import dev.hyperqcy.AppearanceStore
 import dev.hyperqcy.apps.AppProfileStore
+import dev.hyperqcy.automation.SituationSettings
 import dev.hyperqcy.eq.EqLibrary
+import dev.hyperqcy.eq.SoundSettingsStore
 import dev.hyperqcy.integration.IntegrationStore
+import dev.hyperqcy.scenes.SceneStore
 import java.util.Base64
 
 /** One stored setting. [value] is an Int, a Boolean or a String. */
@@ -31,6 +34,9 @@ object FullBackup {
         AppProfileStore.PREFERENCES to { key, value ->
             key == AppProfileStore.KEY_PROFILES && value is String
         },
+        SoundSettingsStore.PREFERENCES to SoundSettingsStore::accepts,
+        SceneStore.PREFERENCES to { key, value -> key == SceneStore.KEY_SCENES && value is String },
+        SituationSettings.PREFERENCES to SituationSettings::accepts,
     )
 
     fun export(context: Context): String = encode(

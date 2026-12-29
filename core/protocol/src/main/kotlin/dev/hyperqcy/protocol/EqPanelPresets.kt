@@ -408,7 +408,7 @@ fun EqSettings.withCurve(index: Int, curve: EqPresetCurve): EqSettings = copy(
 )
 
 /** Inverse of [filterType]: the vendor panel's band-type byte. */
-private fun AutoEqFilterType.wireType(): Int = when (this) {
+internal fun AutoEqFilterType.wireType(): Int = when (this) {
     AutoEqFilterType.HIGH_PASS -> 0
     AutoEqFilterType.LOW_PASS -> 1
     AutoEqFilterType.PEAKING -> 2
@@ -423,7 +423,7 @@ private fun AutoEqFilterType.wireType(): Int = when (this) {
  * 3 high-shelf, 4 low-shelf. Reads sometimes carry `0xFF` instead of a shape; those bands
  * are drawn as peaking, which is what a QCY parametric band is by default.
  */
-private fun Int.filterType(): AutoEqFilterType = when (this and 0xFF) {
+internal fun Int.filterType(): AutoEqFilterType = when (this and 0xFF) {
     0 -> AutoEqFilterType.HIGH_PASS
     1 -> AutoEqFilterType.LOW_PASS
     3 -> AutoEqFilterType.HIGH_SHELF

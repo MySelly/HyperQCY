@@ -15,6 +15,9 @@ import dev.hyperqcy.R
 import dev.hyperqcy.appText
 import dev.hyperqcy.bluetooth.QcySession
 import dev.hyperqcy.protocol.BatteryStatus
+import dev.hyperqcy.eq.EqDirector
+import dev.hyperqcy.eq.HeadsetEq
+import dev.hyperqcy.eq.selecting
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.NoiseMode
@@ -50,6 +53,7 @@ import java.time.LocalTime
 class DeviceAutomationEngine(
     context: Context,
     private val session: QcySession,
+    private val equalizer: EqDirector,
     private val scope: CoroutineScope,
 ) {
 
@@ -152,8 +156,11 @@ class DeviceAutomationEngine(
     fun saveProfile() {
         val anc = session.ancSetting.value
         val mode = anc?.mode ?: session.noiseMode.value
-        val classic = session.classicEq.value?.mode
-        val parametric = session.equalizer.value?.index
+        // The curve the user chose, not the one with today's corrections on top.
+        val chosen = equalizer.chosen()
+        val classic = (chosen as? HeadsetEq.Graphic)?.eq?.mode
+        val parametric = (chosen as? HeadsetEq.Parametric)?.curves
+            ?.firstOrNull { it.command == session.equalizer.value?.command }?.index
         val summary = buildList {
             if (mode != null) add(modeLabel(mode))
             if (mode == NoiseMode.ANC && anc != null && anc.level > 0) add("Level ${anc.level}")
@@ -198,13 +205,17 @@ class DeviceAutomationEngine(
             }
         }
         config.profileClassicPreset?.let { preset ->
-            runCatching { session.setClassicEqPreset(preset) }
+            val current = (equalizer.chosen() as? HeadsetEq.Graphic)?.eq
+            runCatching { equalizer.choose(HeadsetEq.Graphic(current.selecting(preset)), byUser = false) }
         }
         config.profileParametricPreset?.let { preset ->
             // The preset is written on top of the reported curve, which can still be on its way.
             if (session.equalizer.value == null) session.awaitEqualizerReport(EQ_REPORT_TIMEOUT_MS)
-            val curve = session.equalizer.value ?: return@let
-            runCatching { session.setEqualizer(curve.withPreset(preset)) }
+            val command = session.equalizer.value?.command ?: return@let
+            val curve = (equalizer.chosen() as? HeadsetEq.Parametric)?.curves
+                ?.firstOrNull { it.command == command } ?: return@let
+            val selected = curve.selecting(deviceName, preset)
+            runCatching { equalizer.choose(HeadsetEq.Parametric(listOf(selected)), byUser = false) }
         }
     }
 

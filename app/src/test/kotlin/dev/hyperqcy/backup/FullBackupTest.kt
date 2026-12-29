@@ -3,8 +3,11 @@ package dev.hyperqcy.backup
 import dev.hyperqcy.AppearanceStore
 import dev.hyperqcy.FakePreferencesContext
 import dev.hyperqcy.apps.AppProfileStore
+import dev.hyperqcy.automation.SituationSettings
 import dev.hyperqcy.eq.EqLibrary
+import dev.hyperqcy.eq.SoundSettingsStore
 import dev.hyperqcy.integration.IntegrationStore
+import dev.hyperqcy.scenes.SceneStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,11 +24,18 @@ class FullBackupTest {
         file("autoeq_profiles").values += mapOf("AA:BB" to "Şarkı\nikinci satır")
         file(EqLibrary.PREFERENCES).values += mapOf(EqLibrary.KEY_CURVES to "")
         file(AppProfileStore.PREFERENCES).values += mapOf(AppProfileStore.KEY_PROFILES to "a b c d e f")
+        file(SoundSettingsStore.PREFERENCES).values += mapOf(
+            "AA:BB.bass" to 3, "AA:BB.quiet" to true, "AA:BB.curve.ANC" to "Akşam · 1",
+        )
+        file(SceneStore.PREFERENCES).values += mapOf(SceneStore.KEY_SCENES to "")
+        file(SituationSettings.PREFERENCES).values += mapOf("motion" to true, "call" to "TRANSPARENCY")
+        file(SoundSettingsStore.BASE_PREFERENCES).values += mapOf("AA:BB" to "g;255;0,0,0,0,0,0,0,0,0,0")
         file("last_seen").values += mapOf("latitude" to "41.0")
     }
     private val names = listOf(
         AppearanceStore.PREFERENCES, IntegrationStore.PREFERENCES, "device_automation",
         "autoeq_profiles", EqLibrary.PREFERENCES, AppProfileStore.PREFERENCES,
+        SoundSettingsStore.PREFERENCES, SceneStore.PREFERENCES, SituationSettings.PREFERENCES,
     )
 
     @Test
@@ -41,6 +51,11 @@ class FullBackupTest {
     @Test
     fun `the last place is not in the file`() {
         assertFalse("last_seen" in FullBackup.export(phone.context))
+    }
+
+    @Test
+    fun `what the headset plays right now is not in the file`() {
+        assertFalse(SoundSettingsStore.BASE_PREFERENCES in FullBackup.export(phone.context))
     }
 
     @Test
@@ -61,6 +76,11 @@ class FullBackupTest {
                 BackupEntry("device_automation", "AA:BB.unknown", 1),
                 BackupEntry("device_automation", "AA:BB.end", 60),
                 BackupEntry(IntegrationStore.PREFERENCES, IntegrationStore.KEY_KEEP_CONNECTED, 1),
+                BackupEntry(SoundSettingsStore.PREFERENCES, "AA:BB.bass", "loud"),
+                BackupEntry(SoundSettingsStore.PREFERENCES, "AA:BB.curve.LOUD", "x"),
+                BackupEntry(SituationSettings.PREFERENCES, "call", "LOUD"),
+                BackupEntry(SituationSettings.PREFERENCES, "motion", 1),
+                BackupEntry(SceneStore.PREFERENCES, SceneStore.KEY_SCENES, 1),
                 BackupEntry("last_seen", "latitude", "1.0"),
             ),
         )
@@ -68,6 +88,9 @@ class FullBackupTest {
         assertTrue(FullBackup.restore(other.context, text))
         assertEquals(mapOf<String, Any?>("AA:BB.end" to 60), other.file("device_automation").values)
         assertTrue(other.file(IntegrationStore.PREFERENCES).values.isEmpty())
+        for (name in listOf(SoundSettingsStore.PREFERENCES, SituationSettings.PREFERENCES, SceneStore.PREFERENCES)) {
+            assertTrue(name, other.file(name).values.isEmpty())
+        }
         assertTrue(other.file("last_seen").values.isEmpty())
     }
 

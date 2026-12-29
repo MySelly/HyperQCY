@@ -19,12 +19,15 @@ import dev.hyperqcy.designsystem.ModeSelector
 import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.eq.NamedCurve
+import dev.hyperqcy.eq.SoundSettings
 import dev.hyperqcy.protocol.ClassicEqualizer
 import dev.hyperqcy.protocol.EqPanelPresets
 import dev.hyperqcy.protocol.EqPreset
 import dev.hyperqcy.protocol.EqSettings
 import dev.hyperqcy.protocol.SharedEq
+import dev.hyperqcy.protocol.ToneSetting
 import dev.hyperqcy.ui.PageItem
+import dev.hyperqcy.ui.SettingsDestination
 import dev.hyperqcy.ui.SettingsGroup
 import kotlin.math.roundToInt
 
@@ -68,6 +71,10 @@ fun LazyListScope.SettingsSoundPage(
     onPanelEq: (EqSettings) -> Unit = {},
     oldEqSliders: Boolean = false,
     onOldEqSliders: (Boolean) -> Unit = {},
+    settings: SoundSettings = SoundSettings(),
+    onTone: (ToneSetting) -> Unit = {},
+    onQuietListening: (Boolean) -> Unit = {},
+    onOpen: (SettingsDestination) -> Unit = {},
 ) {
     val perEar = eqLeft != null && eqRight != null
     val active: EqSettings? = when {
@@ -96,6 +103,7 @@ fun LazyListScope.SettingsSoundPage(
             onBand = onBand,
             onMasterGain = onMasterGain,
             onPanelEq = onPanelEq,
+            onOpenBands = { onOpen(SettingsDestination.EQ_BANDS) },
         )
         onResetEq = { onReset(active) }
     } else if (classicEq != null || available) {
@@ -109,6 +117,11 @@ fun LazyListScope.SettingsSoundPage(
         onResetEq = onClassicReset
     } else {
         PageItem(key = "sound-empty") { NotReportedRow() }
+    }
+
+    if (onResetEq != null) {
+        toneGroup(settings, onTone, onQuietListening)
+        listeningGroup(settings, onOpen)
     }
 
     // Offered on every model: AutoEQ fits whichever equaliser the headset reports, and on a
@@ -160,6 +173,7 @@ private fun LazyListScope.parametricEqualizer(
     onBand: (EqSettings, Int, Int) -> Unit,
     onMasterGain: (EqSettings, Int) -> Unit,
     onPanelEq: (EqSettings) -> Unit,
+    onOpenBands: () -> Unit,
 ): SharedEq? {
     val drawn = drawnCurve(deviceName, active)
     // The H3S numbers its presets from 1 and lists four more than the older panels. A preset the
@@ -239,6 +253,14 @@ private fun LazyListScope.parametricEqualizer(
                 summary = "Adds the bands that the current preset does not have",
                 icon = HqIcons.Equalizer,
                 onClick = { onPanelEq(active) },
+            )
+        }
+        if (active.bands.isNotEmpty()) {
+            ArrowPreference(
+                title = SettingsDestination.EQ_BANDS.title,
+                summary = "Frequency, width and filter of every band",
+                icon = HqIcons.Tune,
+                onClick = onOpenBands,
             )
         }
     }

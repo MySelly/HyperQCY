@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zeroui.kit.motion.LocalReducedMotion
@@ -40,6 +42,7 @@ import dev.hyperqcy.MainViewModel
 import dev.hyperqcy.apps.AppProfile
 import dev.hyperqcy.apps.LaunchableApp
 import dev.hyperqcy.apps.launchableApps
+import dev.hyperqcy.autoEqLimitDbFor
 import dev.hyperqcy.automation.automationSummary as automationHomeSummary
 import dev.hyperqcy.battery.BatterySample
 import dev.hyperqcy.battery.batteryInsight
@@ -51,11 +54,15 @@ import dev.hyperqcy.designsystem.HqIcons
 import dev.hyperqcy.designsystem.IconButton
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.ambienceTint
+import dev.hyperqcy.diagnostics.ProbeScope
+import dev.hyperqcy.eq.isSpatialSound
 import dev.hyperqcy.location.LastSeenStore
 import dev.hyperqcy.monitor.HeadsetSurfaces
+import dev.hyperqcy.protocol.AncScene
 import dev.hyperqcy.protocol.HeadActionCatalog
 import dev.hyperqcy.protocol.LedEffect
 import dev.hyperqcy.protocol.NoiseMode
+import dev.hyperqcy.scenes.Scene
 import dev.hyperqcy.ui.pages.BackupActions
 import dev.hyperqcy.ui.pages.DemoModeScreen
 import dev.hyperqcy.ui.pages.HomeActions
@@ -72,9 +79,13 @@ import dev.hyperqcy.ui.pages.SettingsAutoEqPage
 import dev.hyperqcy.ui.pages.SettingsAutomationPage
 import dev.hyperqcy.ui.pages.SettingsBatteryPage
 import dev.hyperqcy.ui.pages.SettingsDeviceInfoPage
+import dev.hyperqcy.ui.pages.SettingsEqBandsPage
+import dev.hyperqcy.ui.pages.SettingsEqComparePage
+import dev.hyperqcy.ui.pages.SettingsEqModesPage
 import dev.hyperqcy.ui.pages.SettingsFirmwareProbePage
 import dev.hyperqcy.ui.pages.SettingsGamePage
 import dev.hyperqcy.ui.pages.SettingsHeadActionsPage
+import dev.hyperqcy.ui.pages.SettingsHearingPage
 import dev.hyperqcy.ui.pages.SettingsInEarPage
 import dev.hyperqcy.ui.pages.SettingsLedPage
 import dev.hyperqcy.ui.pages.SettingsMorePage
@@ -83,6 +94,9 @@ import dev.hyperqcy.ui.pages.SettingsPairedPhonesPage
 import dev.hyperqcy.ui.pages.SettingsPhonePage
 import dev.hyperqcy.ui.pages.SettingsPowerPage
 import dev.hyperqcy.ui.pages.SettingsQualityPage
+import dev.hyperqcy.ui.pages.SettingsScenePage
+import dev.hyperqcy.ui.pages.SettingsScenesPage
+import dev.hyperqcy.ui.pages.SettingsSituationsPage
 import dev.hyperqcy.ui.pages.SettingsSleepPage
 import dev.hyperqcy.ui.pages.SettingsSoundPage
 import dev.hyperqcy.ui.pages.SettingsTouchCheckPage
@@ -195,7 +209,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     // Which per-ear curve the sound page is editing (only used when cmds 70/71 report).
     var eqEarLeft by remember { mutableStateOf(true) }
     // Firmware probe: whether the next run sweeps every id, not just the documented ones.
-    var probeThorough by remember { mutableStateOf(false) }
+    var probeScope by remember { mutableStateOf(ProbeScope.KNOWN) }
     val backup = remember(viewModel) {
         BackupActions(export = viewModel::exportBackup, restore = viewModel::restoreBackup)
     }
@@ -277,6 +291,12 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
     var editedApp by remember { mutableStateOf<String?>(null) }
     var installedApps by remember { mutableStateOf<List<LaunchableApp>?>(null) }
     var appQuery by remember { mutableStateOf("") }
+    val soundSettings by viewModel.soundSettings.collectAsStateWithLifecycle()
+    val scenes by viewModel.scenes.scenes.collectAsStateWithLifecycle()
+    var editedScene by remember { mutableStateOf<String?>(null) }
+    val situations by viewModel.situations.collectAsStateWithLifecycle()
+    val steps = rememberStepPermission(viewModel)
+    val hearing by viewModel.hearingTest.state.collectAsStateWithLifecycle()
 
     // A drop or reconnect always lands back on the device home page.
     LaunchedEffect(connected.address) {
@@ -285,6 +305,21 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
 
     val current = nav.current ?: SettingsDestination.DEVICE
     val isRoot = current == SettingsDestination.DEVICE
+    // What these pages play is only for as long as they are open.
+    DisposableEffect(current) {
+        onDispose {
+            when (current) {
+                SettingsDestination.EQ_COMPARE -> viewModel.endComparison()
+                SettingsDestination.HEARING -> viewModel.hearingTest.stop()
+                else -> Unit
+            }
+        }
+    }
+    LifecycleStartEffect(viewModel) {
+        onStopOrDispose {
+            if (viewModel.hearingTest.state.value.running) viewModel.hearingTest.stop()
+        }
+    }
     // The page follows the system back gesture while the finger is still down, then pops
     // when the gesture commits. At the device home page the platform default (leave the
     // app) is what we want.
@@ -354,6 +389,9 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     state = HomeState(
                         deviceName = deviceName,
                         address = connected.address,
+                        scenes = scenes,
+                        touchControls = touchControls,
+                        situations = situations.copy(followMotion = situations.followMotion && steps.granted),
                         battery = battery,
                         firmware = firmwareVersion?.label,
                         transportLabel = transportLabel(transport),
@@ -400,6 +438,7 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                         onMultipoint = viewModel::setMultipoint,
                         onWind = viewModel::setWindDetection,
                         onSpaceAudio = viewModel::setSpaceAudio,
+                        onScene = { viewModel.applyScene(it) },
                         onDisconnect = viewModel::disconnect,
                         onForget = viewModel::forgetDevice,
                     ),
@@ -441,6 +480,10 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     onPanelEq = { viewModel.usePanelEqLayout(it, deviceName) },
                     oldEqSliders = appearance.oldEqSliders,
                     onOldEqSliders = { viewModel.setAppearance(appearance.copy(oldEqSliders = it)) },
+                    settings = soundSettings,
+                    onTone = { viewModel.setTone(it) },
+                    onQuietListening = { viewModel.setQuietListening(it) },
+                    onOpen = { nav = nav.push(it) },
                 )
 
                 SettingsDestination.AUTOEQ -> SettingsAutoEqPage(
@@ -667,6 +710,100 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
 
+                SettingsDestination.EQ_BANDS -> {
+                    val perEar = equalizerLeft != null && equalizerRight != null
+                    SettingsEqBandsPage(
+                        eq = when {
+                            perEar -> if (eqEarLeft) equalizerLeft else equalizerRight
+                            else -> equalizer ?: equalizerLeft ?: equalizerRight
+                        },
+                        earLeftSelected = eqEarLeft.takeIf { perEar },
+                        onSelectEar = { eqEarLeft = it },
+                        limitDb = autoEqLimitDbFor(deviceName),
+                        deviceName = deviceName,
+                        onBand = { target, index, band -> viewModel.setEqBandShape(target, index, band) },
+                        onAdd = { viewModel.addEqBand(it) },
+                        onRemove = { target, index -> viewModel.removeEqBand(target, index) },
+                        onMasterGain = { target, gain -> viewModel.setEqMasterGain(target, gain) },
+                    )
+                }
+
+                SettingsDestination.EQ_COMPARE -> SettingsEqComparePage(
+                    curves = curves,
+                    spatialSound = equalizer.isSpatialSound(deviceName),
+                    onPlay = { a, b, playB, sameLoudness -> viewModel.playComparison(a, b, playB, sameLoudness) },
+                    onStop = viewModel::endComparison,
+                    onKeep = {
+                        viewModel.keepCompared(it)
+                        nav = nav.pop()
+                    },
+                )
+
+                SettingsDestination.HEARING -> SettingsHearingPage(
+                    state = hearing,
+                    curves = curves,
+                    onStart = { viewModel.hearingTest.start() },
+                    onHeard = { viewModel.hearingTest.heard() },
+                    onStop = { viewModel.hearingTest.stop() },
+                    onSave = { name, curve -> viewModel.eqLibrary.save(name, curve) },
+                    onApply = {
+                        viewModel.importSharedEq(it)
+                        nav = nav.pop()
+                    },
+                )
+
+                SettingsDestination.EQ_MODES -> SettingsEqModesPage(
+                    settings = soundSettings,
+                    curves = curves.map { it.name },
+                    onCurve = { mode, name -> viewModel.setModeCurve(mode, name) },
+                )
+
+                SettingsDestination.SCENES -> SettingsScenesPage(
+                    scenes = scenes,
+                    onOpen = {
+                        editedScene = it.name
+                        nav = nav.push(SettingsDestination.SCENE)
+                    },
+                    onAdd = { name ->
+                        viewModel.scenes.save(Scene(name))
+                        editedScene = name
+                        nav = nav.push(SettingsDestination.SCENE)
+                    },
+                )
+
+                SettingsDestination.SCENE -> {
+                    val scene = scenes.firstOrNull { it.name == editedScene }
+                    if (scene != null) {
+                        SettingsScenePage(
+                            scene = scene,
+                            names = scenes.map { it.name },
+                            curves = curves.map { it.name },
+                            ancScenes = AncScene.scenesFor(deviceName),
+                            onChange = { changed ->
+                                viewModel.scenes.save(changed, replacing = scene.name)
+                                editedScene = changed.name
+                            },
+                            onDelete = {
+                                nav = nav.pop()
+                                viewModel.scenes.delete(scene.name)
+                            },
+                        )
+                    }
+                }
+
+                SettingsDestination.SITUATIONS -> SettingsSituationsPage(
+                    settings = situations.copy(followMotion = situations.followMotion && steps.granted),
+                    hasStepSensor = viewModel.hasStepSensor,
+                    onChange = { viewModel.setSituations(it) },
+                    onFollowMotion = { on ->
+                        if (on) {
+                            steps.request { viewModel.setSituations(situations.copy(followMotion = true)) }
+                        } else {
+                            viewModel.setSituations(situations.copy(followMotion = false))
+                        }
+                    },
+                )
+
                 SettingsDestination.MORE -> {
                     SettingsMorePage(
                         pairName = pairName?.name,
@@ -729,10 +866,10 @@ fun HyperQCYApp(viewModel: MainViewModel = viewModel()) {
 
                 SettingsDestination.FIRMWARE -> SettingsFirmwareProbePage(
                     run = probeRun,
-                    thorough = probeThorough,
+                    scope = probeScope,
                     diff = probeDiff,
                     savedReports = savedProbeReports,
-                    onThoroughChange = { probeThorough = it },
+                    onScope = { probeScope = it },
                     onStart = viewModel::startFirmwareProbe,
                     onStop = viewModel::stopFirmwareProbe,
                     onCompare = viewModel::compareProbeReports,
