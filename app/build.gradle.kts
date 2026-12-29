@@ -82,7 +82,14 @@ android {
     testOptions {
         // The view model tests run code that reads the clock and builds intents.
         unitTests.isReturnDefaultValues = true
+        // PageScreenshots draws every page with Robolectric, which reads the merged resources.
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.maxHeapSize = "1536m"
+            // ./gradlew :app:testDebugUnitTest --tests '*PageScreenshots*' -Pscreenshots=<folder>
+            providers.gradleProperty("screenshots").orNull?.let { test.systemProperty("screenshots", it) }
+            providers.gradleProperty("shotFilter").orNull?.let { test.systemProperty("shotFilter", it) }
+        }
     }
 }
 
