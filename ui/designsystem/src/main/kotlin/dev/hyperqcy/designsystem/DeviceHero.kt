@@ -9,18 +9,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
@@ -29,7 +27,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -38,14 +35,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +50,7 @@ import com.zeroui.kit.theme.ZeroTheme
 import dev.hyperqcy.designsystem.i18n.tr
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** What the headset does with the sound around the wearer. */
@@ -101,8 +97,9 @@ data class BatteryCell(
 /**
  * The top of the home page: the headset itself, the sound around it, and its charge.
  *
- * The waves are the noise mode drawn literally. They die out before the cups while noise
- * cancelling is on, run straight through in transparency, and stay faint otherwise.
+ * The charge is a gauge around the headset, and the gauge is also the wall the waves meet: they
+ * die out before it while noise cancelling is on, run straight through in transparency, and stay
+ * faint otherwise. Earbuds charge apart, so each of them and the case get a gauge of their own.
  */
 @Composable
 fun DeviceHero(
@@ -111,97 +108,211 @@ fun DeviceHero(
     cells: List<BatteryCell>,
     modifier: Modifier = Modifier,
 ) {
+    val single = cells.singleOrNull()
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        HeadsetIllustration(shape, ambience, Modifier.fillMaxWidth().height(208.dp))
-        Spacer(Modifier.height(14.dp))
-        when {
-            cells.isEmpty() -> Text(
-                text = "Battery not reported yet",
-                color = ZeroTheme.colors.contentMuted,
-                fontSize = 14.sp,
-            )
-            cells.size == 1 -> SingleBattery(cells.first())
-            else -> Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+        Box(contentAlignment = Alignment.TopCenter) {
+            GaugedHeadset(shape, ambience, single, whole = cells.size > 1)
+            if (cells.size <= 1) GaugeReading(single, Modifier.align(Alignment.BottomCenter))
+        }
+        if (cells.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                cells.forEach { BatteryColumn(it, Modifier.weight(1f)) }
+                cells.forEach { SmallGauge(it) }
             }
         }
     }
 }
 
 @Composable
-private fun batteryColor(cell: BatteryCell): Color = when {
+private fun batteryColor(cell: BatteryCell, calm: Color): Color = when {
     cell.charging -> ZeroTheme.colors.success
     cell.percent <= 15 -> ZeroTheme.colors.danger
-    else -> ZeroTheme.colors.content
+    else -> calm
 }
 
+/** The reading of a one-battery headset, standing in the opening of its gauge. */
 @Composable
-private fun SingleBattery(cell: BatteryCell) {
+private fun GaugeReading(cell: BatteryCell?, modifier: Modifier) {
+    val colors = ZeroTheme.colors
+    if (cell == null) {
+        Text("Battery not reported yet", modifier, color = colors.contentMuted, fontSize = 13.sp)
+        return
+    }
     val label = tr(cell.label)
     Column(
-        Modifier.clearAndSetSemantics { contentDescription = "$label ${cell.percent}%" },
+        modifier.clearAndSetSemantics { contentDescription = "$label ${cell.percent}%" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Figure(cell, 60)
-        Spacer(Modifier.height(8.dp))
-        ChargeBar(cell, Modifier.width(148.dp))
-    }
-}
-
-@Composable
-private fun BatteryColumn(cell: BatteryCell, modifier: Modifier) {
-    val label = tr(cell.label)
-    Column(modifier.clearAndSetSemantics { contentDescription = "$label ${cell.percent}%" }) {
-        Text(text = cell.label, color = ZeroTheme.colors.contentMuted, fontSize = 13.sp, maxLines = 1)
-        Figure(cell, 32)
-        Spacer(Modifier.height(6.dp))
-        ChargeBar(cell, Modifier.fillMaxWidth())
-    }
-}
-
-/** The number, with its unit set small so the digits carry the reading. */
-@Composable
-private fun Figure(cell: BatteryCell, size: Int) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(
-            text = cell.percent.coerceIn(0, 100).toString(),
-            fontSize = size.sp,
-            fontWeight = FontWeight.Light,
-            color = ZeroTheme.colors.content,
-            modifier = Modifier.alignByBaseline(),
-        )
-        Text(
-            text = "%",
-            fontSize = (size * 0.42f).sp,
-            color = ZeroTheme.colors.contentMuted,
-            modifier = Modifier.alignByBaseline().padding(start = 3.dp),
-        )
-        if (cell.charging) {
-            HqIcon(
-                HqIcons.Bolt,
-                tint = ZeroTheme.colors.success,
-                size = (size * 0.45f).dp,
-                modifier = Modifier.align(Alignment.CenterVertically),
+        Row {
+            Text(
+                text = cell.percent.coerceIn(0, 100).toString(),
+                color = colors.content,
+                fontSize = boundedSp(50.dp, most = 1f),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+                text = "%",
+                color = colors.contentMuted,
+                fontSize = boundedSp(22.dp, most = 1f),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.alignByBaseline().padding(start = 2.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (cell.charging) HqIcon(HqIcons.Bolt, tint = colors.success, size = 16.dp)
+            Text(
+                text = if (cell.charging) "Charging" else cell.label,
+                color = if (cell.charging) colors.success else colors.contentMuted,
+                fontSize = boundedSp(13.dp, most = 1.3f),
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }
 }
 
+/** An earbud's or the case's charge: a ring with the figure inside and its name below. */
 @Composable
-private fun ChargeBar(cell: BatteryCell, modifier: Modifier) {
-    val fraction by animateFloatAsState(cell.percent.coerceIn(0, 100) / 100f, tween(700), label = "charge")
-    Box(modifier.height(5.dp).clip(CircleShape).background(ZeroTheme.colors.content.copy(alpha = 0.13f))) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fraction)
-                .clip(CircleShape)
-                .background(batteryColor(cell).copy(alpha = 0.92f)),
-        )
+private fun SmallGauge(cell: BatteryCell) {
+    val colors = ZeroTheme.colors
+    val label = tr(cell.label)
+    val fraction by animateFloatAsState(cell.percent.coerceIn(0, 100) / 100f, tween(900), label = "charge")
+    val color = batteryColor(cell, colors.accent)
+    Column(
+        Modifier.clearAndSetSemantics { contentDescription = "$label ${cell.percent}%" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(78.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().padding(5.dp)) {
+                val stroke = Stroke(7.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(color.copy(alpha = 0.16f), 0f, 360f, false, style = stroke)
+                if (fraction > 0f) drawArc(color, -90f, 360f * fraction, false, style = stroke)
+            }
+            Text(
+                text = cell.percent.coerceIn(0, 100).toString(),
+                color = colors.content,
+                fontSize = boundedSp(23.dp),
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (cell.charging) HqIcon(HqIcons.Bolt, tint = colors.success, size = 15.dp)
+            Text(
+                text = cell.label,
+                color = colors.contentMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
     }
+}
+
+private val RingRadius = 116.dp
+
+/** Degrees the gauge covers; the rest is left open at the bottom for the reading. */
+private const val GAUGE_SWEEP = 264f
+private const val GAUGE_START = 90f + (360f - GAUGE_SWEEP) / 2f
+
+@Composable
+private fun GaugedHeadset(shape: HeadsetShape, ambience: Ambience, cell: BatteryCell?, whole: Boolean) {
+    val look = headsetLook(ambience)
+    val phase = rememberWavePhase()
+    val dark = LocalIsDark.current
+    val wave = remember { Path() }
+    val fraction by animateFloatAsState((cell?.percent ?: 0).coerceIn(0, 100) / 100f, tween(1_100), label = "charge")
+    val color by animateColorAsState(if (cell == null) look.tint else batteryColor(cell, look.tint), tween(600), label = "gauge")
+    val track = ZeroTheme.colors.content.copy(alpha = if (dark) 0.10f else 0.08f)
+    // Earbuds carry their charge below, so their ring closes and only frames them.
+    Canvas(Modifier.fillMaxWidth().height(if (whole) 262.dp else 282.dp)) {
+        val center = Offset(size.width / 2f, 130.dp.toPx())
+        val radius = RingRadius.toPx()
+        val unit = 1.dp.toPx()
+        drawCircle(
+            Brush.radialGradient(
+                listOf(look.tint.copy(alpha = if (dark) 0.26f else 0.16f), look.tint.copy(alpha = 0.05f), Color.Transparent),
+                center,
+                radius * 1.35f,
+            ),
+            radius * 1.35f,
+            center,
+        )
+        drawWaves(wave, center, radius + 6.dp.toPx(), unit, look, phase.value)
+        val box = Size(radius * 2, radius * 2)
+        val corner = center - Offset(radius, radius)
+        if (whole) {
+            drawCircle(track, radius, center, style = Stroke(2.dp.toPx()))
+        } else {
+            val width = 11.dp.toPx()
+            drawArc(track, GAUGE_START, GAUGE_SWEEP, false, corner, box, style = Stroke(width, cap = StrokeCap.Round))
+            if (cell != null && fraction > 0f) {
+                val sweep = GAUGE_SWEEP * fraction
+                // Two wide, faint strokes under the arc read as light coming off it.
+                for ((spread, alpha) in listOf(2.9f to 0.07f, 1.9f to 0.12f)) {
+                    drawArc(color.copy(alpha = alpha), GAUGE_START, sweep, false, corner, box, style = Stroke(width * spread, cap = StrokeCap.Round))
+                }
+                rotate(90f, center) {
+                    val deep = lerp(color, if (dark) Color(0xFF0C1016) else Color.White, 0.45f)
+                    val start = (GAUGE_START - 90f) / 360f
+                    drawArc(
+                        Brush.sweepGradient(0f to deep, start to deep, start + sweep / 360f to color, 1f to color, center = center),
+                        GAUGE_START - 90f,
+                        sweep,
+                        false,
+                        corner,
+                        box,
+                        style = Stroke(width, cap = StrokeCap.Round),
+                    )
+                }
+                val end = Math.toRadians((GAUGE_START + sweep).toDouble())
+                drawCircle(
+                    lerp(color, Color.White, 0.75f),
+                    2.6.dp.toPx(),
+                    center + Offset((radius * cos(end)).toFloat(), (radius * sin(end)).toFloat()),
+                )
+            }
+        }
+        val at = center + Offset(0f, (if (whole) 2.dp else (-4).dp).toPx())
+        drawHeadset(shape, at, unit * 0.80f, look)
+    }
+}
+
+/** Colours and animated state shared by both drawings of the headset. */
+private class HeadsetLook(
+    val tint: Color,
+    val through: Float,
+    val strength: Float,
+    val shell: Color,
+    val shade: Color,
+    val light: Color,
+)
+
+@Composable
+private fun headsetLook(ambience: Ambience): HeadsetLook {
+    val dark = LocalIsDark.current
+    val tint by animateColorAsState(ambienceTint(ambience), tween(600), label = "hero-tint")
+    // 0 = stops at the cups, 1 = passes through.
+    val through by animateFloatAsState(
+        when (ambience) {
+            Ambience.Quiet -> 0f
+            Ambience.Open -> 1f
+            Ambience.Neutral -> 0.35f
+        },
+        tween(800),
+        label = "through",
+    )
+    val strength by animateFloatAsState(if (ambience == Ambience.Neutral) 0.45f else 1f, tween(800), label = "strength")
+    return HeadsetLook(
+        tint = tint,
+        through = through,
+        strength = strength,
+        shell = if (dark) Color(0xFF474D57) else Color(0xFFF4F6F9),
+        shade = if (dark) Color(0xFF14171C) else Color(0xFFA9B2BD),
+        light = if (dark) Color(0xFF9AA4B2) else Color.White,
+    )
 }
 
 /** Slow phase of the waves in turns; fixed when the user asked for less motion. */
@@ -219,33 +330,27 @@ private fun rememberWavePhase(): State<Float> {
 /** The headset and the sound reaching it. Decorative on its own; also used while searching. */
 @Composable
 fun HeadsetIllustration(shape: HeadsetShape, ambience: Ambience, modifier: Modifier = Modifier) {
-    val dark = LocalIsDark.current
-    val colors = ZeroTheme.colors
-    val tint by animateColorAsState(ambienceTint(ambience), tween(600), label = "hero-tint")
-    // 0 = stops at the cups, 1 = passes through.
-    val through by animateFloatAsState(
-        when (ambience) {
-            Ambience.Quiet -> 0f
-            Ambience.Open -> 1f
-            Ambience.Neutral -> 0.35f
-        },
-        tween(800),
-        label = "through",
-    )
-    val strength by animateFloatAsState(if (ambience == Ambience.Neutral) 0.45f else 1f, tween(800), label = "strength")
+    val look = headsetLook(ambience)
     val phase = rememberWavePhase()
-    val shell = if (dark) Color(0xFF3A3F47) else Color(0xFFF6F7F9)
-    val shade = if (dark) Color(0xFF15181C) else Color(0xFFB9C0C9)
     val wave = remember { Path() }
     Canvas(modifier) {
         val unit = size.height / 200f
         val center = Offset(size.width / 2f, size.height / 2f)
-        val half = (if (shape == HeadsetShape.Headphones) 70f else 60f) * unit
-        drawWaves(wave, center, half, unit, tint, through, strength, phase.value)
-        when (shape) {
-            HeadsetShape.Headphones -> drawHeadphones(center, unit, shell, shade, tint)
-            HeadsetShape.Earbuds -> drawEarbuds(center, unit, shell, shade, tint)
-        }
+        val half = (if (shape == HeadsetShape.Headphones) 86f else 66f) * unit
+        drawCircle(
+            Brush.radialGradient(listOf(look.tint.copy(alpha = 0.22f), Color.Transparent), center, size.height * 0.62f),
+            size.height * 0.62f,
+            center,
+        )
+        drawWaves(wave, center, half, unit, look, phase.value)
+        drawHeadset(shape, center, unit, look)
+    }
+}
+
+private fun DrawScope.drawHeadset(shape: HeadsetShape, center: Offset, unit: Float, look: HeadsetLook) {
+    when (shape) {
+        HeadsetShape.Headphones -> drawHeadphones(center, unit, look)
+        HeadsetShape.Earbuds -> drawEarbuds(center, unit, look)
     }
 }
 
@@ -254,14 +359,15 @@ private fun DrawScope.drawWaves(
     center: Offset,
     half: Float,
     unit: Float,
-    tint: Color,
-    through: Float,
-    strength: Float,
+    look: HeadsetLook,
     phase: Float,
 ) {
+    val tint = look.tint
+    val through = look.through
+    val strength = look.strength
     val step = 3f * unit
     val reach = size.width / 2f
-    val y0 = center.y + 26f * unit
+    val y0 = center.y + 22f * unit
     // Three lines whose periods divide the loop evenly, so the animation has no seam.
     val lines = listOf(Triple(17f, 1f, 1), Triple(11f, 0.62f, 2), Triple(6f, 0.38f, -1))
     for ((amplitude, alpha, turns) in lines) {
@@ -300,98 +406,165 @@ private fun DrawScope.drawWaves(
     }
 }
 
-private fun DrawScope.drawHeadphones(c: Offset, u: Float, shell: Color, shade: Color, tint: Color) {
+private fun DrawScope.drawHeadphones(c: Offset, u: Float, look: HeadsetLook) {
     fun p(x: Float, y: Float) = Offset(c.x + x * u, c.y + y * u)
-    val band = Path().apply {
-        val a = p(-66f, 14f)
+    val shell = look.shell
+    val shade = look.shade
+    val light = look.light
+    fun arch(half: Float, foot: Float, top: Float) = Path().apply {
+        val a = p(-half, foot)
+        val crown = p(0f, top)
+        val b = p(half, foot)
+        val l1 = p(-half * 1.06f, foot - (foot - top) * 0.62f)
+        val l2 = p(-half * 0.62f, top)
+        val r1 = p(half * 0.62f, top)
+        val r2 = p(half * 1.06f, foot - (foot - top) * 0.62f)
         moveTo(a.x, a.y)
-        val c1 = p(-72f, -62f); val c2 = p(-38f, -88f); val top = p(0f, -88f)
-        cubicTo(c1.x, c1.y, c2.x, c2.y, top.x, top.y)
-        val c3 = p(38f, -88f); val c4 = p(72f, -62f); val b = p(66f, 14f)
-        cubicTo(c3.x, c3.y, c4.x, c4.y, b.x, b.y)
+        cubicTo(l1.x, l1.y, l2.x, l2.y, crown.x, crown.y)
+        cubicTo(r1.x, r1.y, r2.x, r2.y, b.x, b.y)
     }
-    val metal = Brush.verticalGradient(listOf(lerp(shell, Color.White, 0.18f), shade), c.y - 90f * u, c.y + 20f * u)
-    drawPath(band, metal, style = Stroke(13f * u, cap = StrokeCap.Round))
-    drawPath(band, Color.White.copy(alpha = 0.16f), style = Stroke(2f * u, cap = StrokeCap.Round))
-    // Padding under the crown.
-    drawArc(
-        color = shade,
-        startAngle = 222f,
-        sweepAngle = 96f,
-        useCenter = false,
-        topLeft = p(-57f, -78f),
-        size = Size(114f * u, 118f * u),
-        style = Stroke(9f * u, cap = StrokeCap.Round),
+    // Slider arms first, then the padded band that covers their upper ends.
+    val across = Brush.horizontalGradient(
+        0f to shade,
+        0.22f to lerp(shell, light, 0.35f),
+        0.5f to lerp(shell, light, 0.65f),
+        0.78f to lerp(shell, light, 0.35f),
+        1f to shade,
+        startX = p(-80f, 0f).x,
+        endX = p(80f, 0f).x,
     )
+    drawPath(arch(67f, 6f, -88f), across, style = Stroke(6f * u, cap = StrokeCap.Round))
+    val padded = arch(63f, -34f, -85f)
+    drawPath(padded, shade, style = Stroke(19f * u, cap = StrokeCap.Round))
+    drawPath(arch(64f, -36f, -88f), across, style = Stroke(11f * u, cap = StrokeCap.Round))
+    drawPath(arch(65f, -38f, -91.5f), light.copy(alpha = 0.35f), style = Stroke(1.4f * u, cap = StrokeCap.Round))
+
     for (side in listOf(-1f, 1f)) {
-        val pivot = p(side * 66f, 34f)
-        rotate(side * -5f, pivot) {
-            // Cushion, facing the wearer.
+        rotate(side * -6f, p(side * 66f, 30f)) {
+            // Cushion, facing the wearer: two soft rolls.
+            val cushion = p(side * 47f - 13f, -14f)
+            val cushionSize = Size(26f * u, 92f * u)
             drawRoundRect(
-                color = shade,
-                topLeft = p(side * 50f - 11f, -8f),
-                size = Size(22f * u, 86f * u),
-                cornerRadius = CornerRadius(11f * u),
-            )
-            // Cup.
-            val left = p(side * 71f - 17f, -14f)
-            val cup = Size(34f * u, 98f * u)
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    if (side < 0) listOf(shell, lerp(shell, shade, 0.55f)) else listOf(lerp(shell, shade, 0.55f), shell),
-                    left.x,
-                    left.x + cup.width,
+                Brush.horizontalGradient(
+                    if (side < 0) listOf(lerp(shell, shade, 0.55f), shade) else listOf(shade, lerp(shell, shade, 0.55f)),
+                    cushion.x,
+                    cushion.x + cushionSize.width,
                 ),
-                topLeft = left,
-                size = cup,
-                cornerRadius = CornerRadius(17f * u),
+                cushion,
+                cushionSize,
+                CornerRadius(13f * u),
+            )
+            drawLine(
+                shade.copy(alpha = 0.7f),
+                p(side * 45f, 0f),
+                p(side * 45f, 64f),
+                1.4f * u,
+                StrokeCap.Round,
+            )
+            // Cup: a rounded drum lit from the upper outside.
+            val cup = p(side * 72f - 20f, -20f)
+            val cupSize = Size(40f * u, 104f * u)
+            val lit = listOf(
+                0f to lerp(shell, shade, 0.45f),
+                0.22f to lerp(shell, light, 0.45f),
+                0.5f to shell,
+                1f to lerp(shell, shade, 0.85f),
+            )
+            val stops = if (side < 0) lit else lit.map { (at, color) -> 1f - at to color }.reversed()
+            drawRoundRect(
+                Brush.horizontalGradient(*stops.toTypedArray(), startX = cup.x, endX = cup.x + cupSize.width),
+                cup,
+                cupSize,
+                CornerRadius(20f * u),
             )
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.14f),
-                topLeft = left,
-                size = cup,
-                cornerRadius = CornerRadius(17f * u),
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.10f),
+                    0.35f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.30f),
+                    startY = cup.y,
+                    endY = cup.y + cupSize.height,
+                ),
+                cup,
+                cupSize,
+                CornerRadius(20f * u),
+            )
+            drawRoundRect(
+                Brush.verticalGradient(
+                    listOf(light.copy(alpha = 0.55f), light.copy(alpha = 0.06f)),
+                    cup.y,
+                    cup.y + cupSize.height,
+                ),
+                cup,
+                cupSize,
+                CornerRadius(20f * u),
                 style = Stroke(1.2f * u),
             )
-            // Light on the outer edge takes the colour of the current mode.
-            drawRoundRect(
-                color = tint,
-                topLeft = p(side * 80f - 1.6f, 12f),
-                size = Size(3.2f * u, 46f * u),
-                cornerRadius = CornerRadius(1.6f * u),
-            )
+            // The light on the cup takes the colour of the current mode.
+            glowBar(p(side * 80f, 10f), 44f * u, 3.4f * u, look.tint)
         }
     }
 }
 
-private fun DrawScope.drawEarbuds(c: Offset, u: Float, shell: Color, shade: Color, tint: Color) {
+private fun DrawScope.drawEarbuds(c: Offset, u: Float, look: HeadsetLook) {
     fun p(x: Float, y: Float) = Offset(c.x + x * u, c.y + y * u)
+    val shell = look.shell
+    val shade = look.shade
+    val light = look.light
     for (side in listOf(-1f, 1f)) {
         rotate(side * 9f, p(side * 42f, 0f)) {
             // Silicone tip, facing inwards.
             rotate(side * -24f, p(side * 22f, -22f)) {
-                drawRoundRect(shade, p(side * 17f - 12f, -39f), Size(24f * u, 34f * u), CornerRadius(12f * u))
+                val tip = p(side * 17f - 13f, -41f)
+                drawRoundRect(
+                    Brush.horizontalGradient(listOf(lerp(shade, shell, 0.35f), shade), tip.x, tip.x + 26f * u),
+                    tip,
+                    Size(26f * u, 38f * u),
+                    CornerRadius(13f * u),
+                )
             }
             // Stem, then the body over it.
-            val stem = p(side * 52f - 11f, -24f)
+            val stem = p(side * 54f - 12f, -26f)
+            val stemSize = Size(24f * u, 108f * u)
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(lerp(shell, shade, 0.2f), lerp(shell, shade, 0.7f)), stem.y, stem.y + 104f * u),
-                topLeft = stem,
-                size = Size(22f * u, 104f * u),
-                cornerRadius = CornerRadius(11f * u),
+                Brush.horizontalGradient(
+                    0f to lerp(shell, shade, 0.6f),
+                    0.35f to lerp(shell, light, 0.45f),
+                    1f to lerp(shell, shade, 0.75f),
+                    startX = stem.x,
+                    endX = stem.x + stemSize.width,
+                ),
+                stem,
+                stemSize,
+                CornerRadius(12f * u),
             )
-            val body = Rect(p(side * 42f - 27f, -62f), Size(54f * u, 60f * u))
+            val body = Rect(p(side * 42f - 30f, -66f), Size(60f * u, 66f * u))
             drawOval(
                 brush = Brush.radialGradient(
-                    listOf(lerp(shell, Color.White, 0.2f).compositeOver(shell), lerp(shell, shade, 0.5f)),
-                    center = Offset(body.left + body.width * 0.38f, body.top + body.height * 0.28f),
-                    radius = body.width * 0.85f,
+                    0f to lerp(shell, light, 0.75f),
+                    0.4f to shell,
+                    1f to lerp(shell, shade, 0.8f),
+                    center = Offset(body.left + body.width * 0.36f, body.top + body.height * 0.24f),
+                    radius = body.width * 0.88f,
                 ),
                 topLeft = body.topLeft,
                 size = body.size,
             )
-            drawOval(Color.White.copy(alpha = 0.14f), body.topLeft, body.size, style = Stroke(1.2f * u))
-            drawRoundRect(tint, p(side * 52f - 1.6f, 34f), Size(3.2f * u, 26f * u), CornerRadius(1.6f * u))
+            drawOval(
+                Brush.verticalGradient(listOf(light.copy(alpha = 0.5f), Color.Transparent), body.top, body.bottom),
+                body.topLeft,
+                body.size,
+                style = Stroke(1.2f * u),
+            )
+            glowBar(p(side * 54f, 34f), 28f * u, 3.4f * u, look.tint)
         }
     }
+}
+
+/** A small upright light: a bright core in a soft halo. */
+private fun DrawScope.glowBar(top: Offset, length: Float, width: Float, tint: Color) {
+    val end = top + Offset(0f, length)
+    drawLine(tint.copy(alpha = 0.10f), top, end, width * 5f, StrokeCap.Round)
+    drawLine(tint.copy(alpha = 0.20f), top, end, width * 2.8f, StrokeCap.Round)
+    drawLine(lerp(tint, Color.White, 0.25f), top, end, width, StrokeCap.Round)
 }

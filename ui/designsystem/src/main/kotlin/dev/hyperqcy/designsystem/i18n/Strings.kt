@@ -680,6 +680,8 @@ private val TurkishStrings: Map<String, String> = mapOf(
     "A saved profile is applied again automatically after every reconnect; removing it also stops that" to "Kaydedilmiş profil her yeniden bağlanmada otomatik olarak tekrar uygulanır; kaldırmak bunu da durdurur",
 
     "This app" to "Bu uygulama",
+    "Charging" to "Şarj oluyor",
+    "Battery not reported yet" to "Pil henüz bildirilmedi",
     "Preview" to "Önizleme",
     "Demo mode" to "Demo modu",
     "Explore the interface with sample data, no headset needed" to "Arayüzü örnek verilerle keşfedin, kulaklık gerekmez",
