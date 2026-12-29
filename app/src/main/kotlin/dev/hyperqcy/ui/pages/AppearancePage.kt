@@ -57,6 +57,7 @@ import dev.hyperqcy.designsystem.SliderPreference
 import dev.hyperqcy.designsystem.SwitchPreference
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.TextField
+import dev.hyperqcy.designsystem.cardFill
 import dev.hyperqcy.rememberSupportedRefreshRates
 import dev.hyperqcy.ui.SettingsGroup
 import kotlin.math.roundToInt
@@ -596,11 +597,11 @@ private fun AppearancePreview() {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(text = "HyperQCY", style = ZeroTheme.typography.label)
-            MiniCard(colors.card) {
+            MiniCard(cardFill) {
                 MiniLine(colors.content, 0.55f)
                 MiniLine(colors.contentMuted, 0.35f)
             }
-            MiniCard(colors.card) {
+            MiniCard(cardFill) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier

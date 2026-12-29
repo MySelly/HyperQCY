@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,7 +37,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -70,6 +68,7 @@ import com.zeroui.kit.components.WindowDialog as KitWindowDialog
 import com.zeroui.kit.components.rememberTopBarScrollBehavior as rememberKitTopBarScroll
 import com.zeroui.kit.glass.BlurredTopBar
 import com.zeroui.kit.glass.LiquidSlider
+import com.zeroui.kit.glass.LocalCardGlass
 import com.zeroui.kit.glass.LocalLiquidIntensity
 import com.zeroui.kit.glass.isLiquidEnabled
 import com.zeroui.kit.glass.rememberSquircleShape
@@ -108,7 +107,7 @@ fun Text(
         text = tr(text),
         modifier = modifier,
         color = color,
-        style = style ?: ZeroTheme.typography.body,
+        style = style ?: ZeroTheme.typography.body.copy(fontFamily = HqFont),
         fontSize = fontSize,
         fontWeight = fontWeight,
         textAlign = textAlign,
@@ -126,7 +125,7 @@ val HqCardInset: Dp = 20.dp
 /**
  * The one list row every settings row is built from.
  *
- * An optional line icon, a title with a quiet explanation under it, a trailing slot, and an
+ * An optional icon in a tinted badge, a title with a quiet explanation under it, a trailing slot, and an
  * optional full-width control below. Rows carry no dividers: spacing and type do that work.
  */
 @Composable
@@ -155,8 +154,8 @@ fun HqRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                HqIcon(icon, tint = if (titleColor == Color.Unspecified) colors.contentMuted else titleColor)
-                Spacer(Modifier.width(16.dp))
+                IconBadge(icon, tint = if (titleColor == Color.Unspecified) colors.accent else titleColor)
+                Spacer(Modifier.width(14.dp))
             } else if (startAction != null) {
                 startAction()
                 Spacer(Modifier.width(16.dp))
@@ -165,16 +164,16 @@ fun HqRow(
                 KitText(
                     text = tr(title),
                     color = if (titleColor == Color.Unspecified) colors.content else titleColor,
-                    style = ZeroTheme.typography.body,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = ZeroTheme.typography.body.copy(fontFamily = HqFont),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 if (!summary.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
                     KitText(
                         text = tr(summary),
                         color = colors.contentMuted,
-                        style = ZeroTheme.typography.caption,
+                        style = ZeroTheme.typography.caption.copy(fontFamily = HqFont),
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                     )
@@ -257,7 +256,7 @@ fun ArrowPreference(
             KitText(
                 text = tr(value),
                 color = ZeroTheme.colors.contentMuted,
-                style = ZeroTheme.typography.caption,
+                style = ZeroTheme.typography.caption.copy(fontFamily = HqFont),
                 fontSize = 14.sp,
                 textAlign = TextAlign.End,
                 maxLines = 2,
@@ -353,7 +352,7 @@ fun SliderPreference(
             KitText(
                 text = tr(valueText),
                 color = ZeroTheme.colors.accent,
-                style = ZeroTheme.typography.body,
+                style = ZeroTheme.typography.body.copy(fontFamily = HqFont),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -448,17 +447,31 @@ fun OverlayDropdownPreference(
     }
 }
 
+/** A row's icon on a tile of its own colour, so a list can be scanned by its left edge. */
+@Composable
+fun IconBadge(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = ZeroTheme.colors.accent, size: Dp = 38.dp) {
+    Box(
+        modifier
+            .size(size)
+            .clip(rememberSquircleShape(size * 0.34f))
+            .background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        HqIcon(icon, tint = tint, size = size * 0.55f)
+    }
+}
+
 /** Section heading above a card, aligned with the text inside it. */
 @Composable
 fun SmallTitle(text: String) {
     KitText(
         text = tr(text),
         color = ZeroTheme.colors.contentMuted,
-        style = ZeroTheme.typography.label,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
+        style = ZeroTheme.typography.label.copy(fontFamily = HqFont),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
         modifier = Modifier
-            .padding(start = HqCardInset, end = HqCardInset, top = 12.dp, bottom = 10.dp)
+            .padding(start = HqCardInset, end = HqCardInset, top = 14.dp, bottom = 10.dp)
             .semantics { heading() },
     )
 }
@@ -470,7 +483,9 @@ fun Card(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    KitCard(modifier = modifier, cornerRadius = HqCardRadius, contentPadding = insideMargin, content = content)
+    // Cards of glass draw their own edge.
+    val edge = if (LocalCardGlass.current == null) Modifier.hairline(rememberSquircleShape(HqCardRadius)) else Modifier
+    KitCard(modifier = modifier.then(edge), cornerRadius = HqCardRadius, contentPadding = insideMargin, content = content)
 }
 
 /** Page container. */

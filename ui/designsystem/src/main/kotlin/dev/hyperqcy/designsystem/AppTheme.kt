@@ -100,6 +100,7 @@ fun HyperQCYTheme(
             haptics = settings.haptics,
             dialogPosition = settings.dialogPosition,
         ),
-        content = content,
-    )
+    ) {
+        HqFoundation(material, content)
+    }
 }

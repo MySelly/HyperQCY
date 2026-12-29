@@ -46,6 +46,7 @@ import dev.hyperqcy.designsystem.Note
 import dev.hyperqcy.designsystem.Text
 import dev.hyperqcy.designsystem.i18n.LocalUiLanguage
 import dev.hyperqcy.designsystem.i18n.UiLanguage
+import dev.hyperqcy.designsystem.cardFill
 import dev.hyperqcy.designsystem.i18n.tr
 import dev.hyperqcy.monitor.durationText
 import dev.hyperqcy.ui.SettingsGroup
@@ -127,6 +128,7 @@ internal fun wearText(changePercent: Int): String = when {
 @Composable
 private fun LevelChart(lines: List<List<LevelPoint>>, nowMinute: Long) {
     val colors = ZeroTheme.colors
+    val card = cardFill
     val context = LocalContext.current
     val from = nowMinute - DAY_MINUTES
     val points = lines.flatten()
@@ -198,7 +200,7 @@ private fun LevelChart(lines: List<List<LevelPoint>>, nowMinute: Long) {
                 if (picked != null) {
                     drawLine(colors.contentMuted, Offset(at.x, 0f), Offset(at.x, size.height), 1f)
                 }
-                drawCircle(colors.card, radius = 6.dp.toPx(), center = at)
+                drawCircle(card, radius = 6.dp.toPx(), center = at)
                 drawCircle(colors.accent, radius = 4.dp.toPx(), center = at)
             }
             Column(

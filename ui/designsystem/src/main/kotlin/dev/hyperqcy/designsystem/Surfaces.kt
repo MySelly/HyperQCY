@@ -224,14 +224,13 @@ fun QuickTile(
     val colors = ZeroTheme.colors
     val haptics = LocalHapticFeedback.current
     val fill by animateColorAsState(
-        if (checked) colors.accent.copy(alpha = 0.20f).compositeOver(colors.card) else colors.card,
+        if (checked) colors.accent.copy(alpha = 0.20f).compositeOver(cardFill) else cardFill,
         label = "tile",
     )
     val badge by animateColorAsState(if (checked) colors.accent else controlFill, label = "tile-badge")
     Row(
         modifier = modifier
-            .clip(rememberSquircleShape(HqCardRadius))
-            .background(fill)
+            .hqSurface(rememberSquircleShape(HqCardRadius), fill)
             .toggleable(value = checked, role = Role.Switch) {
                 haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 onToggle(it)
