@@ -10,7 +10,6 @@ import android.os.Looper
 import android.view.Display
 import android.view.View
 import android.view.Window
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -134,8 +133,7 @@ private fun sameSizeModes(window: Window): List<Display.Mode> {
 
 @Suppress("DEPRECATION")
 private fun displayOf(window: Window): Display? =
-    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) window.context.display else null)
-        ?: window.windowManager.defaultDisplay
+    window.decorView.display ?: window.windowManager.defaultDisplay
 
 private fun Context.findActivity(): Activity? {
     var context: Context? = this
