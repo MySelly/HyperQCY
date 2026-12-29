@@ -1,7 +1,13 @@
 package dev.hyperqcy.designsystem
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import com.zeroui.kit.components.HighRefreshRate
 import com.zeroui.kit.navigation.PageTransition
 import com.zeroui.kit.theme.DarkMode
@@ -78,29 +84,42 @@ fun HyperQCYTheme(
     content: @Composable () -> Unit,
 ) {
     val material = settings.interfaceStyle == InterfaceStyle.Material
-    ZeroTheme(
-        settings = ThemeSettings(
-            style = if (material) UiStyle.Material else UiStyle.Miuix,
-            darkMode = settings.darkMode,
-            // Miuix keeps its own blue-and-grey scheme until dynamic colour is turned on;
-            // Material needs a generated palette and uses the accent as its seed.
-            dynamicColor = settings.dynamicColor || material,
-            seedColor = settings.keyColor,
-            palette = settings.palette,
-            pureBlack = settings.pureBlack,
-            motion = settings.motion,
-            uiScale = settings.uiScale,
-            glassMode = settings.glassMode,
-            glassIntensity = settings.glassIntensity,
-            listDensity = settings.listDensity,
-            topBar = settings.topBar,
-            topBarBlur = settings.topBarBlur,
-            smoothCorners = settings.smoothCorners,
-            elasticScroll = settings.elasticScroll,
-            haptics = settings.haptics,
-            dialogPosition = settings.dialogPosition,
-        ),
-    ) {
-        HqFoundation(material, content)
+    val dark = when (settings.darkMode) {
+        DarkMode.System -> isSystemInDarkTheme()
+        DarkMode.Light -> false
+        DarkMode.Dark -> true
+    }
+    // The kit keeps its pure black palette for as long as Miuix hands it the same colours object,
+    // and Miuix changes that object in place: after a new accent or a return from Material the old
+    // colours stayed. The theme is therefore built anew when its colours change, and the screens
+    // move over to it with everything they remember.
+    val currentContent by rememberUpdatedState(content)
+    val screens = remember { movableContentOf { currentContent() } }
+    key(material, dark, settings.dynamicColor, settings.keyColor, settings.palette) {
+        ZeroTheme(
+            settings = ThemeSettings(
+                style = if (material) UiStyle.Material else UiStyle.Miuix,
+                darkMode = settings.darkMode,
+                // Miuix keeps its own blue-and-grey scheme until dynamic colour is turned on;
+                // Material needs a generated palette and uses the accent as its seed.
+                dynamicColor = settings.dynamicColor || material,
+                seedColor = settings.keyColor,
+                palette = settings.palette,
+                pureBlack = settings.pureBlack,
+                motion = settings.motion,
+                uiScale = settings.uiScale,
+                glassMode = settings.glassMode,
+                glassIntensity = settings.glassIntensity,
+                listDensity = settings.listDensity,
+                topBar = settings.topBar,
+                topBarBlur = settings.topBarBlur,
+                smoothCorners = settings.smoothCorners,
+                elasticScroll = settings.elasticScroll,
+                haptics = settings.haptics,
+                dialogPosition = settings.dialogPosition,
+            ),
+        ) {
+            HqFoundation(material, screens)
+        }
     }
 }
