@@ -66,11 +66,16 @@ core/protocol       pure Kotlin framing, commands and models, with unit tests
 core/bluetooth      scanning, GATT connection and a high-level device session
 ```
 
-The home page is built around the headset: a line drawing of the connected model whose colour
-and sound waves follow the noise mode, the battery in large figures, the noise switch, then
-quick tiles for what gets toggled most. Everything else is a row with its current value at the
-end, so most settings can be read without opening a page. A control the headset does not report
-is not drawn.
+A connected headset has four tabs: **Headset**, **Sound**, **Controls** and **Settings**. The
+first is built around a drawing of the headset inside a battery gauge, whose light and sound
+waves follow the noise mode, with the whole of noise control below it: mode, scene, strength and
+monitor. **Sound** shows the presets as small curves; the large curve below follows the finger
+while a band is moved, and the headset is written to once, on release. Everything else is a row
+with its current value at the end, so most settings can be read without opening a page. A control
+the headset does not report is not drawn.
+
+Text is set in [Manrope](https://github.com/googlefonts/manrope), under the SIL Open Font License;
+its licence text is in the app's assets.
 
 Screens use a small design-system facade (`ui/designsystem`) rather than a component family
 directly. The facade forwards to the [ZeroUI](https://github.com/yukonga/ZeroUI) kit, which

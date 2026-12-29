@@ -67,10 +67,16 @@ core/protocol       saf Kotlin çerçeveleme, komutlar ve modeller; birim testle
 core/bluetooth      tarama, GATT bağlantısı ve üst düzey cihaz oturumu
 ```
 
-Ana sayfa kulaklığın çevresinde kurulur: rengi ve ses dalgaları gürültü modunu izleyen model
-çizimi, büyük rakamlarla pil, gürültü anahtarı ve en sık açılıp kapatılanlar için hızlı kutular.
-Geri kalan her şey, güncel değeri sonunda duran bir satırdır; çoğu ayar sayfası açılmadan
-okunur. Kulaklığın bildirmediği bir denetim çizilmez.
+Bağlı kulaklığın dört sekmesi vardır: **Kulaklık**, **Ses**, **Kontroller** ve **Ayarlar**. İlki,
+ışığı ve ses dalgaları gürültü modunu izleyen ve bir pil göstergesinin içinde duran kulaklık
+çiziminin çevresinde kurulur; gürültü kontrolünün tamamı (mod, senaryo, güç ve monitör) hemen
+altındadır. **Ses** hazır ayarları küçük eğriler olarak gösterir; alttaki büyük eğri, bir bant
+kaydırılırken parmağı izler ve kulaklığa bir kez, parmak kalkınca yazılır. Geri kalan her şey,
+güncel değeri sonunda duran bir satırdır; çoğu ayar sayfası açılmadan okunur. Kulaklığın
+bildirmediği bir denetim çizilmez.
+
+Yazı tipi, SIL Open Font License ile dağıtılan [Manrope](https://github.com/googlefonts/manrope)'dur;
+lisans metni uygulamanın varlıkları arasındadır.
 
 Ekranlar bir bileşen ailesine doğrudan bağlanmak yerine küçük bir tasarım sistemi cephesi
 (`ui/designsystem`) kullanır. Cephe [ZeroUI](https://github.com/yukonga/ZeroUI) kitine yönlendirir;
